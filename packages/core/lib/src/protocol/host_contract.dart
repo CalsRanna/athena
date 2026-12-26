@@ -13,6 +13,7 @@ import 'json.dart';
 
 /// 已移植的 agent host 方法名。
 abstract final class HostMethods {
+  static const String agentsList = 'agents.list';
   static const String sessionsList = 'sessions.list';
   static const String sessionsCreate = 'sessions.create';
   static const String sessionsOpen = 'sessions.open';
@@ -22,6 +23,45 @@ abstract final class HostMethods {
   static const String sessionsPrompt = 'sessions.prompt';
   static const String sessionsCancel = 'sessions.cancel';
 }
+
+/// 一个可用 Agent 的概要（`agents.list` 结果项）。
+class AgentInfo {
+  const AgentInfo({
+    required this.id,
+    required this.name,
+    required this.available,
+    this.executable,
+  });
+
+  factory AgentInfo.fromJson(JsonMap json) => AgentInfo(
+    id: jsonString(json, 'id'),
+    name: jsonString(json, 'name'),
+    available: jsonBool(json, 'available'),
+    executable: jsonStringOrNull(json, 'executable'),
+  );
+
+  /// Agent 目录 id，如 `claude-code`、`codex`、`pi`、`antigravity`、`fake`。
+  final String id;
+  final String name;
+
+  /// 本机是否已安装可运行的可执行文件。
+  final bool available;
+
+  /// 对应的可执行文件名；内置 fake Agent 为 null。
+  final String? executable;
+
+  JsonMap toJson() => {
+    'id': id,
+    'name': name,
+    'available': available,
+    ...withOptional({}, 'executable', executable),
+  };
+}
+
+/// 解码 `agents.list` 的结果（`AgentInfo[]`）。
+List<AgentInfo> decodeAgentInfos(Object? value) => jsonValueList(value, r'$')
+    .map((item) => AgentInfo.fromJson(jsonValueMap(item, r'$[]')))
+    .toList(growable: false);
 
 /// Host 推送给客户端的事件。
 sealed class HostEvent {

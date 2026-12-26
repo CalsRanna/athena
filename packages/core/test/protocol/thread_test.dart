@@ -560,6 +560,24 @@ void main() {
       );
     });
 
+    test('AgentInfo and agents list decoding', () {
+      const info = AgentInfo(
+        id: 'claude-code',
+        name: 'Claude Code',
+        available: true,
+        executable: 'claude',
+      );
+      final decoded = AgentInfo.fromJson(_wire(info.toJson()));
+      expect(decoded.toJson(), info.toJson());
+
+      const fake = AgentInfo(id: 'fake', name: 'Fake Agent', available: true);
+      expect(fake.toJson().containsKey('executable'), isFalse);
+
+      final list = decodeAgentInfos([info.toJson(), fake.toJson()]);
+      expect(list.map((agent) => agent.id), ['claude-code', 'fake']);
+      expect(HostMethods.agentsList, 'agents.list');
+    });
+
     test('SessionListDelta and list result decoding', () {
       final summary = SessionSummary.fromJson(_summaryFixture());
       final delta = SessionListDelta(
