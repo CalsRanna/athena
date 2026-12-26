@@ -210,7 +210,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('工作台面板'));
+    await tester.tap(find.byTooltip('打开右侧面板'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('panel-tab-workflows')));
     await tester.pumpAndSettle();

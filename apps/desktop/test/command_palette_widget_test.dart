@@ -160,7 +160,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('搜索命令或会话…'), findsNothing);
 
-    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.tap(find.byTooltip('命令面板 ⌘K'));
     await tester.pumpAndSettle();
     expect(find.text('搜索命令或会话…'), findsOneWidget);
 
@@ -194,7 +194,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.tap(find.byTooltip('命令面板 ⌘K'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '打开会话');
     await tester.pump();
@@ -261,7 +261,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.tap(find.byTooltip('命令面板 ⌘K'));
     await tester.pumpAndSettle();
     expect(find.text('切换主题：跟随系统'), findsOneWidget);
     await tester.tap(find.text('切换主题：跟随系统'));
@@ -269,7 +269,7 @@ void main() {
     expect(prefs.mode, ThemeMode.light);
     expect(prefs.label, '浅色');
 
-    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.tap(find.byTooltip('命令面板 ⌘K'));
     await tester.pumpAndSettle();
     expect(find.text('切换主题：浅色'), findsOneWidget);
     await tester.tap(find.text('报告问题…'));
@@ -286,7 +286,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('报告问题'), findsNothing);
 
-    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.tap(find.byTooltip('命令面板 ⌘K'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('检查更新'));
     await tester.pumpAndSettle();
@@ -346,28 +346,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新建会话'), findsOneWidget);
 
-    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.tap(find.byTooltip('命令面板 ⌘K'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('语言：中文'));
     await tester.pumpAndSettle();
     expect(locale.language, AppLanguage.en);
     expect(find.text('New session'), findsOneWidget);
-    expect(find.text('Workbench panel'), findsOneWidget);
-    expect(find.text('Command palette ⌘K'), findsOneWidget);
+    expect(find.byTooltip('Open side panel'), findsOneWidget);
+    expect(find.byTooltip('Command palette ⌘K'), findsOneWidget);
 
-    await tester.tap(find.text('Workbench panel'));
+    await tester.tap(find.byTooltip('Open side panel'));
     await tester.pumpAndSettle();
     expect(find.text('Diff review'), findsOneWidget);
     expect(find.text('No file changes in this session yet'), findsOneWidget);
     expect(find.text('Files'), findsOneWidget);
     expect(find.text('Search'), findsOneWidget);
     expect(find.text('Terminal'), findsOneWidget);
-    expect(find.text('Usage'), findsOneWidget);
+    expect(find.text('Usage'), findsWidgets);
     expect(find.text('Extensions'), findsOneWidget);
     expect(find.text('Tools'), findsOneWidget);
     expect(find.text('Remote'), findsOneWidget);
 
-    await tester.tap(find.text('Command palette ⌘K'));
+    await tester.tap(find.byTooltip('Command palette ⌘K'));
     await tester.pumpAndSettle();
     expect(find.text('Language: English'), findsOneWidget);
   });

@@ -64,13 +64,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Athena'), findsOneWidget);
+    expect(find.text('项目'), findsOneWidget);
     expect(find.text('还没有会话'), findsWidgets);
     expect(find.text('发送'), findsOneWidget);
     expect(find.text('新建会话'), findsOneWidget);
+    expect(find.text('会话会显示在这里。'), findsOneWidget);
+    expect(find.byTooltip('选择文件夹'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
     expect(find.text('Fake Agent'), findsOneWidget);
-    expect(find.text('选择文件夹'), findsOneWidget);
-    expect(find.text('临时目录（未选择项目）'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fake Agent'), findsNothing);
   });
 
   testWidgets('workbench shows connection errors with retry', (tester) async {

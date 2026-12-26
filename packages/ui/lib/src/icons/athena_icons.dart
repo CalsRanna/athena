@@ -50,6 +50,7 @@ abstract final class AthenaIcons {
   static const IconData hourglass = LucideIcons.hourglass;
   static const IconData inbox = LucideIcons.inbox;
   static const IconData info = LucideIcons.info;
+  static const IconData kanban = LucideIcons.kanban;
   static const IconData keyboardArrowDown = LucideIcons.chevronDown;
   static const IconData language = LucideIcons.languages;
   static const IconData menuBook = LucideIcons.bookOpen;

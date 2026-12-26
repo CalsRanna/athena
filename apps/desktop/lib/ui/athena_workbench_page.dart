@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:athena_core/athena_core.dart';
 import 'package:athena_desktop/src/command_risk.dart';
 import 'package:athena_desktop/src/l10n.dart';
+import 'package:athena_desktop/src/local_user.dart';
 import 'package:athena_desktop/src/theme_preference.dart';
 import 'package:athena_desktop/src/window_chrome.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
@@ -110,6 +111,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   bool _showOverview = false;
   bool _showReport = false;
   bool _showUpdate = false;
+  bool _showSettings = false;
   final TextEditingController _paletteQuery = TextEditingController();
 
   @override
@@ -182,6 +184,15 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   void _closeReport() {
     if (!_showReport) return;
     setState(() => _showReport = false);
+  }
+
+  void _openSettings() {
+    setState(() => _showSettings = true);
+  }
+
+  void _closeSettings() {
+    if (!_showSettings) return;
+    setState(() => _showSettings = false);
   }
 
   List<_PaletteAction> _paletteActions() {
@@ -301,6 +312,9 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     if (_showUpdate) {
       _closeUpdate();
     }
+    if (_showSettings) {
+      _closeSettings();
+    }
   }
 
   @override
@@ -330,10 +344,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
               onOpenPalette: _openPalette,
               showOverview: _showOverview,
               onToggleOverview: _toggleOverview,
-              onCycleTheme: _cycleTheme,
-              onCycleLanguage: _cycleLanguage,
-              onOpenUpdate: _openUpdate,
-              onOpenReport: _openReport,
+              onOpenSettings: _openSettings,
             ),
           },
         );
@@ -406,6 +417,23 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
                     child: _UpdateDialog(
                       controller: _controller,
                       onClose: _closeUpdate,
+                    ),
+                  ),
+                if (_showSettings && connected)
+                  Positioned.fill(
+                    child: _SettingsDialog(
+                      controller: _controller,
+                      onClose: _closeSettings,
+                      onCycleTheme: _cycleTheme,
+                      onCycleLanguage: _cycleLanguage,
+                      onOpenUpdate: () {
+                        _closeSettings();
+                        _openUpdate();
+                      },
+                      onOpenReport: () {
+                        _closeSettings();
+                        _openReport();
+                      },
                     ),
                   ),
               ],
@@ -920,6 +948,198 @@ class _ProblemReportDialogState extends State<_ProblemReportDialog> {
   }
 }
 
+/// 设置对话框：由侧边栏底部的齿轮打开，收纳外观、新会话 Agent 与维护入口。
+class _SettingsDialog extends StatelessWidget {
+  const _SettingsDialog({
+    required this.controller,
+    required this.onClose,
+    required this.onCycleTheme,
+    required this.onCycleLanguage,
+    required this.onOpenUpdate,
+    required this.onOpenReport,
+  });
+
+  final WorkbenchController controller;
+  final VoidCallback onClose;
+  final VoidCallback onCycleTheme;
+  final VoidCallback onCycleLanguage;
+  final VoidCallback onOpenUpdate;
+  final VoidCallback onOpenReport;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final preferences = ThemePreferenceScope.maybeOf(context);
+    final themeLabel = preferences?.label ?? l10n(context, '跟随系统', 'System');
+    final languageLabel = LocalePreferenceScope.languageOf(context).label;
+    return AthenaDialog(
+      title: l10n(context, '设置', 'Settings'),
+      icon: AthenaIcons.settings,
+      closeTooltip: l10n(context, '关闭', 'Close'),
+      onClose: onClose,
+      children: [
+        _SettingsSectionTitle(label: l10n(context, '外观', 'Appearance')),
+        if (preferences != null)
+          _SettingsRow(
+            icon: switch (preferences.mode) {
+              ThemeMode.dark => AthenaIcons.moon,
+              ThemeMode.light => AthenaIcons.sun,
+              ThemeMode.system => AthenaIcons.sunMoon,
+            },
+            label: l10n(context, '主题', 'Theme'),
+            value: themeLabel,
+            onTap: onCycleTheme,
+          ),
+        if (LocalePreferenceScope.maybeOf(context) != null)
+          _SettingsRow(
+            icon: AthenaIcons.language,
+            label: l10n(context, '语言', 'Language'),
+            value: languageLabel,
+            onTap: onCycleLanguage,
+          ),
+        const SizedBox(height: AthenaSpacing.lg),
+        _SettingsSectionTitle(
+          label: l10n(context, '新会话 Agent', 'New session agent'),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final agents = [
+              for (final agent in controller.agents)
+                if (agent.available) agent,
+            ];
+            if (agents.isEmpty) {
+              return Text(
+                l10n(context, '没有可用的 Agent', 'No agents available'),
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              );
+            }
+            return Wrap(
+              spacing: AthenaSpacing.xs2,
+              runSpacing: AthenaSpacing.xs2,
+              children: [
+                for (final agent in agents)
+                  _AgentChip(
+                    agentId: agent.id,
+                    label: agent.name,
+                    selected: agent.id == controller.selectedAgentId,
+                    onTap: () => controller.selectAgent(agent.id),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: AthenaSpacing.lg),
+        _SettingsSectionTitle(label: l10n(context, '维护', 'Maintenance')),
+        _SettingsRow(
+          icon: AthenaIcons.systemUpdate,
+          label: l10n(context, '检查更新', 'Check for updates'),
+          onTap: onOpenUpdate,
+        ),
+        _SettingsRow(
+          icon: AthenaIcons.bug,
+          label: l10n(context, '报告问题…', 'Report a problem…'),
+          onTap: onOpenReport,
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsSectionTitle extends StatelessWidget {
+  const _SettingsSectionTitle({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+      child: Text(
+        label,
+        style: AthenaTextStyles.captionStrong.copyWith(
+          color: colors.textTertiary,
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.label,
+    this.value,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.row);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AthenaSpacing.xxs),
+      child: AthenaPressable(
+        onTap: onTap,
+        borderRadius: radius,
+        semanticLabel: label,
+        builder: (context, state) {
+          return AnimatedContainer(
+            duration: AthenaMotion.fast,
+            curve: AthenaMotion.standard,
+            height: AthenaSize.controlLg + AthenaSpacing.xs,
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.sm),
+            decoration: BoxDecoration(
+              color: state.active ? colors.bgHover : AthenaColors.transparent,
+              borderRadius: radius,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: AthenaSize.iconMd, color: colors.iconDefault),
+                const SizedBox(width: AthenaSpacing.sm),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AthenaTextStyles.ui.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                if (value != null) ...[
+                  const SizedBox(width: AthenaSpacing.sm),
+                  Text(
+                    value!,
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: AthenaSpacing.xs),
+                Icon(
+                  AthenaIcons.chevronRight,
+                  size: AthenaSize.iconSm,
+                  color: colors.textTertiary,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _PaletteMoveIntent extends Intent {
   const _PaletteMoveIntent(this.delta);
 
@@ -1375,10 +1595,7 @@ class _ConnectedWorkbench extends StatefulWidget {
     required this.onOpenPalette,
     required this.showOverview,
     required this.onToggleOverview,
-    required this.onCycleTheme,
-    required this.onCycleLanguage,
-    required this.onOpenUpdate,
-    required this.onOpenReport,
+    required this.onOpenSettings,
   });
 
   final WorkbenchController controller;
@@ -1388,10 +1605,7 @@ class _ConnectedWorkbench extends StatefulWidget {
   final VoidCallback onOpenPalette;
   final bool showOverview;
   final VoidCallback onToggleOverview;
-  final VoidCallback onCycleTheme;
-  final VoidCallback onCycleLanguage;
-  final VoidCallback onOpenUpdate;
-  final VoidCallback onOpenReport;
+  final VoidCallback onOpenSettings;
 
   @override
   State<_ConnectedWorkbench> createState() => _ConnectedWorkbenchState();
@@ -1427,41 +1641,35 @@ class _ConnectedWorkbenchState extends State<_ConnectedWorkbench> {
     final showPanel = panelTab;
     return ColoredBox(
       color: colors.bgSidebar,
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Sidebar(
+          _WindowTopBar(
             controller: controller,
-            width: _sidebarWidth,
-            panelTab: panelTab,
             showOverview: showOverview,
+            panelTab: panelTab,
             onOpenPalette: widget.onOpenPalette,
-            onOpenOverview: widget.onToggleOverview,
-            onTogglePanel: () => widget.onSelectPanelTab(
-              panelTab == null ? _PanelTab.diff : null,
-            ),
-            onSelectPanelTab: widget.onSelectPanelTab,
-            onOpenUpdate: widget.onOpenUpdate,
-            onOpenReport: widget.onOpenReport,
+            onToggleOverview: widget.onToggleOverview,
+            onTogglePanelTab: widget.onTogglePanelTab,
           ),
-          _ResizeHandle(onDrag: _resizeSidebar),
           Expanded(
-            child: Column(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _WindowTopBar(
+                _Sidebar(
                   controller: controller,
-                  showOverview: showOverview,
+                  width: _sidebarWidth,
                   panelTab: panelTab,
-                  onOpenPalette: widget.onOpenPalette,
-                  onToggleOverview: widget.onToggleOverview,
-                  onTogglePanelTab: widget.onTogglePanelTab,
-                  onCycleTheme: widget.onCycleTheme,
-                  onCycleLanguage: widget.onCycleLanguage,
+                  showOverview: showOverview,
+                  onOpenOverview: widget.onToggleOverview,
+                  onSelectPanelTab: widget.onSelectPanelTab,
+                  onOpenSettings: widget.onOpenSettings,
                 ),
+                _ResizeHandle(onDrag: _resizeSidebar),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(
+                      left: AthenaSize.sheetGap,
                       right: AthenaSize.sheetGap,
                       bottom: AthenaSize.sheetGap,
                     ),
@@ -1602,7 +1810,7 @@ class _WorkbenchSheet extends StatelessWidget {
   }
 }
 
-/// 窗口顶栏：当前会话标题与全局动作。
+/// 窗口顶栏：横跨整个窗口，左侧为搜索与会话标题，右侧为全局动作。
 class _WindowTopBar extends StatelessWidget {
   const _WindowTopBar({
     required this.controller,
@@ -1611,8 +1819,6 @@ class _WindowTopBar extends StatelessWidget {
     required this.onOpenPalette,
     required this.onToggleOverview,
     required this.onTogglePanelTab,
-    required this.onCycleTheme,
-    required this.onCycleLanguage,
   });
 
   final WorkbenchController controller;
@@ -1621,8 +1827,6 @@ class _WindowTopBar extends StatelessWidget {
   final VoidCallback onOpenPalette;
   final VoidCallback onToggleOverview;
   final ValueChanged<_PanelTab> onTogglePanelTab;
-  final VoidCallback onCycleTheme;
-  final VoidCallback onCycleLanguage;
 
   @override
   Widget build(BuildContext context) {
@@ -1638,17 +1842,22 @@ class _WindowTopBar extends StatelessWidget {
           )
         : (snapshot?.session.title ?? l10n(context, '新会话', 'New session'));
     final agentId = snapshot?.session.agentId ?? controller.selectedAgentId;
-    final preferences = ThemePreferenceScope.maybeOf(context);
-    final themeLabel = preferences?.label ?? l10n(context, '跟随系统', 'System');
+    final isMac = defaultTargetPlatform == TargetPlatform.macOS;
     return SizedBox(
       height: AthenaSize.topBarHeight,
       child: Padding(
-        padding: const EdgeInsets.only(
-          left: AthenaSpacing.lg,
+        padding: EdgeInsets.only(
+          left: isMac ? AthenaSize.trafficLightsWidth : AthenaSpacing.sm,
           right: AthenaSpacing.sm,
         ),
         child: Row(
           children: [
+            AthenaIconButton(
+              icon: AthenaIcons.search,
+              tooltip: l10n(context, '命令面板 ⌘K', 'Command palette ⌘K'),
+              onPressed: onOpenPalette,
+            ),
+            const SizedBox(width: AthenaSpacing.xs),
             Expanded(
               child: WindowDragArea(
                 child: Row(
@@ -1677,12 +1886,7 @@ class _WindowTopBar extends StatelessWidget {
               ),
             ),
             AthenaIconButton(
-              icon: AthenaIcons.search,
-              tooltip: l10n(context, '命令面板 ⌘K', 'Command palette ⌘K'),
-              onPressed: onOpenPalette,
-            ),
-            AthenaIconButton(
-              icon: AthenaIcons.gridView,
+              icon: AthenaIcons.kanban,
               tooltip: showOverview
                   ? l10n(context, '返回工作台', 'Back to workbench')
                   : l10n(context, '总览', 'Overview'),
@@ -1699,33 +1903,6 @@ class _WindowTopBar extends StatelessWidget {
                 panelTab == null ? _PanelTab.diff : panelTab!,
               ),
             ),
-            const SizedBox(width: AthenaSpacing.xs),
-            Container(
-              width: AthenaSize.borderWidth,
-              height: AthenaSpacing.lg,
-              color: colors.borderSubtle,
-            ),
-            const SizedBox(width: AthenaSpacing.xs),
-            if (preferences != null)
-              AthenaIconButton(
-                icon: switch (preferences.mode) {
-                  ThemeMode.dark => AthenaIcons.moon,
-                  ThemeMode.light => AthenaIcons.sun,
-                  ThemeMode.system => AthenaIcons.sunMoon,
-                },
-                tooltip: l10n(
-                  context,
-                  '切换主题：$themeLabel',
-                  'Theme: ${preferences.englishLabel}',
-                ),
-                onPressed: onCycleTheme,
-              ),
-            if (LocalePreferenceScope.maybeOf(context) != null)
-              AthenaIconButton(
-                icon: AthenaIcons.language,
-                tooltip: l10n(context, '切换语言', 'Switch language'),
-                onPressed: onCycleLanguage,
-              ),
           ],
         ),
       ),
@@ -2147,24 +2324,18 @@ class _Sidebar extends StatefulWidget {
     this.width = AthenaSize.sidebarWidth,
     required this.panelTab,
     required this.showOverview,
-    required this.onOpenPalette,
     required this.onOpenOverview,
-    required this.onTogglePanel,
     required this.onSelectPanelTab,
-    required this.onOpenUpdate,
-    required this.onOpenReport,
+    required this.onOpenSettings,
   });
 
   final WorkbenchController controller;
   final double width;
   final _PanelTab? panelTab;
   final bool showOverview;
-  final VoidCallback onOpenPalette;
   final VoidCallback onOpenOverview;
-  final VoidCallback onTogglePanel;
   final ValueChanged<_PanelTab?> onSelectPanelTab;
-  final VoidCallback onOpenUpdate;
-  final VoidCallback onOpenReport;
+  final VoidCallback onOpenSettings;
 
   @override
   State<_Sidebar> createState() => _SidebarState();
@@ -2172,412 +2343,184 @@ class _Sidebar extends StatefulWidget {
 
 class _SidebarState extends State<_Sidebar> {
   final Set<String> _collapsed = <String>{};
+  int? _usageTokens;
+  String _usageSignature = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    unawaited(_refreshUsage());
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  String _sessionsSignature() {
+    var latest = 0;
+    for (final summary in widget.controller.sessions) {
+      if (summary.updatedAt > latest) latest = summary.updatedAt;
+    }
+    return '${widget.controller.sessions.length}:$latest';
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final signature = _sessionsSignature();
+    if (signature == _usageSignature) return;
+    unawaited(_refreshUsage());
+  }
+
+  Future<void> _refreshUsage() async {
+    _usageSignature = _sessionsSignature();
+    try {
+      final summary = await widget.controller.usageSummary();
+      if (!mounted) return;
+      final tokens =
+          summary.inputTokens +
+          summary.outputTokens +
+          summary.cacheReadTokens +
+          summary.cacheWriteTokens;
+      setState(() => _usageTokens = tokens);
+    } on Object {
+      // 旧版 daemon 或离线时没有用量数据：保持徽标为空。
+    }
+  }
+
+  void _togglePanel(_PanelTab tab) {
+    if (widget.showOverview) {
+      widget.onOpenOverview();
+      widget.onSelectPanelTab(tab);
+      return;
+    }
+    widget.onSelectPanelTab(widget.panelTab == tab ? null : tab);
+  }
+
+  bool _panelSelected(_PanelTab tab) =>
+      widget.panelTab == tab && !widget.showOverview;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final controller = widget.controller;
-    final availableAgents = [
-      for (final agent in controller.agents)
-        if (agent.available) agent,
-    ];
     final groups = _groupSessionsByProject(controller.sessions);
-    final panelTabs = <_PanelTab>[
-      _PanelTab.artifacts,
-      _PanelTab.routines,
-      _PanelTab.workflows,
-      _PanelTab.extensions,
-      _PanelTab.usage,
-      _PanelTab.tools,
-      _PanelTab.remote,
-    ];
+    final usageTokens = _usageTokens;
     return Container(
+      key: const ValueKey('sidebar'),
       width: widget.width,
       color: colors.bgSidebar,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: AthenaSize.topBarHeight,
-            child: WindowDragArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: defaultTargetPlatform == TargetPlatform.macOS
-                      ? AthenaSize.trafficLightsWidth
-                      : AthenaSpacing.lg,
-                  right: AthenaSpacing.md,
-                ),
-                child: Row(
-                  children: [
-                    const AthenaBrandMark(size: 20),
-                    const SizedBox(width: AthenaSpacing.sm),
-                    Text(
-                      'Athena',
-                      style: AthenaTextStyles.titleSmall.copyWith(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: AthenaFontWeight.semibold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
           Expanded(
             child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                AthenaSpacing.sm,
+                AthenaSpacing.xs,
+                AthenaSpacing.sm,
+                AthenaSpacing.lg,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AthenaSpacing.sm,
-                    ),
-                    child: Column(
-                      children: [
-                        _SidebarNavItem(
-                          icon: AthenaIcons.edit,
-                          label: l10n(context, '新建会话', 'New session'),
-                          shortcut:
-                              defaultTargetPlatform == TargetPlatform.macOS
-                              ? '⌘N'
-                              : 'Ctrl+N',
-                          onTap: () => unawaited(controller.createSession()),
-                        ),
-                        _SidebarNavItem(
-                          icon: AthenaIcons.dashboard,
-                          label: l10n(context, '总览', 'Overview'),
-                          selected: widget.showOverview,
-                          onTap: widget.onOpenOverview,
-                        ),
-                      ],
-                    ),
+                  _SidebarNavItem(
+                    icon: AthenaIcons.edit,
+                    label: l10n(context, '新建会话', 'New session'),
+                    shortcut: defaultTargetPlatform == TargetPlatform.macOS
+                        ? '⌘N'
+                        : 'Ctrl+N',
+                    onTap: () {
+                      if (widget.showOverview) widget.onOpenOverview();
+                      unawaited(controller.createSession());
+                    },
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AthenaSpacing.xs2,
-                    ),
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < panelTabs.length; i += 2)
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _SidebarNavItem(
-                                  icon: panelTabs[i].icon,
-                                  label: _sidebarPanelLabel(
-                                    context,
-                                    panelTabs[i],
-                                  ),
-                                  dense: true,
-                                  selected:
-                                      widget.panelTab == panelTabs[i] &&
-                                      !widget.showOverview,
-                                  onTap: () => widget.onSelectPanelTab(
-                                    widget.panelTab == panelTabs[i]
-                                        ? null
-                                        : panelTabs[i],
-                                  ),
-                                ),
-                              ),
-                              if (i + 1 < panelTabs.length)
-                                Expanded(
-                                  child: _SidebarNavItem(
-                                    icon: panelTabs[i + 1].icon,
-                                    label: _sidebarPanelLabel(
-                                      context,
-                                      panelTabs[i + 1],
-                                    ),
-                                    dense: true,
-                                    selected:
-                                        widget.panelTab == panelTabs[i + 1] &&
-                                        !widget.showOverview,
-                                    onTap: () => widget.onSelectPanelTab(
-                                      widget.panelTab == panelTabs[i + 1]
-                                          ? null
-                                          : panelTabs[i + 1],
-                                    ),
-                                  ),
-                                )
-                              else
-                                const Expanded(child: SizedBox.shrink()),
-                            ],
-                          ),
-                      ],
-                    ),
+                  _SidebarNavItem(
+                    icon: AthenaIcons.kanban,
+                    label: l10n(context, '总览', 'Overview'),
+                    selected: widget.showOverview,
+                    onTap: widget.onOpenOverview,
                   ),
-                  Container(
-                    height: AthenaSize.borderWidth,
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: AthenaSpacing.md,
-                      vertical: AthenaSpacing.xs,
-                    ),
-                    color: colors.borderSubtle,
+                  _SidebarNavItem(
+                    icon: _PanelTab.artifacts.icon,
+                    label: l10n(context, '产物', 'Artifacts'),
+                    selected: _panelSelected(_PanelTab.artifacts),
+                    onTap: () => _togglePanel(_PanelTab.artifacts),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AthenaSpacing.sm,
-                    ),
-                    child: Column(
-                      children: [
-                        _SidebarNavItem(
-                          icon: AthenaIcons.sidebar,
-                          label: l10n(context, '工作台面板', 'Workbench panel'),
-                          selected:
-                              widget.panelTab != null && !widget.showOverview,
-                          onTap: widget.onTogglePanel,
-                        ),
-                        _SidebarNavItem(
-                          icon: AthenaIcons.command,
-                          label: l10n(context, '命令面板 ⌘K', 'Command palette ⌘K'),
-                          onTap: widget.onOpenPalette,
-                        ),
-                      ],
-                    ),
+                  _SidebarNavItem(
+                    icon: _PanelTab.routines.icon,
+                    label: l10n(context, '定时任务', 'Routines'),
+                    selected: _panelSelected(_PanelTab.routines),
+                    onTap: () => _togglePanel(_PanelTab.routines),
                   ),
-                  if (availableAgents.isNotEmpty) ...[
-                    const SizedBox(height: AthenaSpacing.md),
-                    _SidebarSectionLabel(
-                      label: l10n(context, '新会话 Agent', 'New session agent'),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AthenaSpacing.md,
-                      ),
-                      child: Wrap(
-                        spacing: AthenaSpacing.xs2,
-                        runSpacing: AthenaSpacing.xs2,
-                        children: [
-                          for (final agent in availableAgents)
-                            _AgentChip(
-                              agentId: agent.id,
-                              label: agent.name,
-                              selected: agent.id == controller.selectedAgentId,
-                              onTap: () => controller.selectAgent(agent.id),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: AthenaSpacing.md),
-                  _SidebarSectionLabel(
-                    label: l10n(context, '工作目录', 'Workspace'),
+                  _SidebarNavItem(
+                    icon: _PanelTab.extensions.icon,
+                    label: l10n(context, '市场', 'Marketplace'),
+                    selected: _panelSelected(_PanelTab.extensions),
+                    onTap: () => _togglePanel(_PanelTab.extensions),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AthenaSpacing.sm,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AthenaSpacing.sm2,
-                            vertical: AthenaSpacing.sm,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.bgSurface,
-                            borderRadius: BorderRadius.circular(
-                              AthenaRadius.row,
-                            ),
-                            border: Border.all(
-                              color: colors.borderSubtle,
-                              width: AthenaSize.borderWidth,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                controller.selectedProjectPath == null
-                                    ? AthenaIcons.hourglass
-                                    : AthenaIcons.folder,
-                                size: AthenaSize.iconSm,
-                                color: controller.selectedProjectPath == null
-                                    ? colors.textTertiary
-                                    : colors.projectBlue,
-                              ),
-                              const SizedBox(width: AthenaSpacing.xs2),
-                              Expanded(
-                                child: Text(
-                                  controller.selectedProjectPath ??
-                                      l10n(
-                                        context,
-                                        '临时目录（未选择项目）',
-                                        'Scratch directory (no project)',
-                                      ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AthenaTextStyles.caption.copyWith(
-                                    color:
-                                        controller.selectedProjectPath == null
-                                        ? colors.textTertiary
-                                        : colors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AthenaSpacing.xs),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: AthenaButton(
-                                label: l10n(context, '选择文件夹', 'Choose folder'),
-                                icon: AthenaIcons.createFolder,
-                                variant: AthenaButtonVariant.secondary,
-                                size: AthenaButtonSize.sm,
-                                expanded: true,
-                                onPressed: () =>
-                                    unawaited(controller.chooseProject()),
-                              ),
-                            ),
-                            if (controller.selectedProjectPath != null) ...[
-                              const SizedBox(width: AthenaSpacing.xs),
-                              AthenaIconButton(
-                                icon: AthenaIcons.close,
-                                tooltip: l10n(
-                                  context,
-                                  '清除工作目录',
-                                  'Clear workspace',
-                                ),
-                                size: AthenaSize.controlSm,
-                                iconSize: AthenaSize.iconSm,
-                                onPressed: controller.clearProject,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
+                  _SidebarNavItem(
+                    icon: _PanelTab.usage.icon,
+                    label: l10n(context, '用量', 'Usage'),
+                    selected: _panelSelected(_PanelTab.usage),
+                    trailing: usageTokens == null
+                        ? null
+                        : _compactTokenCount(context, usageTokens),
+                    onTap: () => _togglePanel(_PanelTab.usage),
                   ),
-                  const SizedBox(height: AthenaSpacing.md),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AthenaSpacing.md,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            l10n(context, '会话', 'Sessions'),
-                            style: AthenaTextStyles.captionStrong.copyWith(
-                              color: colors.textTertiary,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${controller.sessions.length}',
-                          style: AthenaTextStyles.numericSmall.copyWith(
-                            color: colors.textTertiary,
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: AthenaSpacing.lg),
+                  _SidebarProjectsHeader(
+                    count: groups.length,
+                    onChooseFolder: () => unawaited(controller.chooseProject()),
                   ),
                   const SizedBox(height: AthenaSpacing.xs),
                   if (controller.sessions.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: AthenaSpacing.lg,
-                        vertical: AthenaSpacing.sm,
+                        horizontal: AthenaSpacing.sm,
+                        vertical: AthenaSpacing.xs,
                       ),
                       child: Text(
-                        l10n(context, '还没有会话', 'No sessions yet'),
+                        l10n(context, '会话会显示在这里。', 'Sessions appear here.'),
                         style: AthenaTextStyles.caption.copyWith(
                           color: colors.textTertiary,
                         ),
                       ),
                     )
                   else
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AthenaSpacing.sm,
+                    for (final group in groups) ...[
+                      _ProjectGroupHeader(
+                        label: group.label,
+                        scratch: group.scratch,
+                        collapsed: _collapsed.contains(group.key),
+                        onTap: () => setState(() {
+                          if (!_collapsed.add(group.key)) {
+                            _collapsed.remove(group.key);
+                          }
+                        }),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final group in groups) ...[
-                            _ProjectGroupHeader(
-                              label: group.label,
-                              scratch: group.scratch,
-                              count: group.sessions.length,
-                              collapsed: _collapsed.contains(group.key),
-                              onTap: () => setState(() {
-                                if (!_collapsed.add(group.key)) {
-                                  _collapsed.remove(group.key);
-                                }
-                              }),
-                            ),
-                            if (!_collapsed.contains(group.key))
-                              for (final summary in group.sessions)
-                                _SessionRow(
-                                  summary: summary,
-                                  selected:
-                                      summary.id ==
-                                      controller.selectedSessionId,
-                                  onTap: () => unawaited(
-                                    controller.selectSession(summary.id),
-                                  ),
-                                ),
-                            const SizedBox(height: AthenaSpacing.xs),
-                          ],
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: AthenaSpacing.lg),
+                      if (!_collapsed.contains(group.key))
+                        for (final summary in group.sessions)
+                          _SessionRow(
+                            summary: summary,
+                            selected:
+                                summary.id == controller.selectedSessionId,
+                            onTap: () =>
+                                unawaited(controller.selectSession(summary.id)),
+                          ),
+                      const SizedBox(height: AthenaSpacing.sm),
+                    ],
                 ],
               ),
             ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  color: colors.borderSubtle,
-                  width: AthenaSize.borderWidth,
-                ),
-              ),
-            ),
-            padding: const EdgeInsets.fromLTRB(
-              AthenaSpacing.md,
-              AthenaSpacing.xs,
-              AthenaSpacing.xs,
-              AthenaSpacing.xs,
-            ),
-            child: Row(
-              children: [
-                AthenaStatusDot(
-                  color: colors.success,
-                  size: AthenaSize.statusDot,
-                ),
-                const SizedBox(width: AthenaSpacing.xs2),
-                Expanded(
-                  child: Text(
-                    l10n(context, '已连接 daemon', 'Connected to daemon'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AthenaTextStyles.caption.copyWith(
-                      color: colors.success,
-                    ),
-                  ),
-                ),
-                AthenaIconButton(
-                  icon: AthenaIcons.systemUpdate,
-                  tooltip: l10n(context, '检查更新', 'Check for updates'),
-                  size: AthenaSize.controlSm,
-                  iconSize: AthenaSize.iconSm,
-                  onPressed: widget.onOpenUpdate,
-                ),
-                AthenaIconButton(
-                  icon: AthenaIcons.bug,
-                  tooltip: l10n(context, '报告问题…', 'Report a problem…'),
-                  size: AthenaSize.controlSm,
-                  iconSize: AthenaSize.iconSm,
-                  onPressed: widget.onOpenReport,
-                ),
-              ],
-            ),
+          _SidebarAccountBar(
+            name: localUserDisplayName(),
+            remoteSelected: _panelSelected(_PanelTab.remote),
+            onOpenRemote: () => _togglePanel(_PanelTab.remote),
+            onOpenSettings: widget.onOpenSettings,
           ),
         ],
       ),
@@ -2585,47 +2528,82 @@ class _SidebarState extends State<_Sidebar> {
   }
 }
 
-String _sidebarPanelLabel(BuildContext context, _PanelTab tab) => switch (tab) {
-  _PanelTab.artifacts => l10n(context, '产物', 'Artifacts'),
-  _PanelTab.routines => l10n(context, '定时任务', 'Routines'),
-  _PanelTab.workflows => l10n(context, '工作流', 'Workflows'),
-  _PanelTab.extensions => l10n(context, '市场', 'Marketplace'),
-  _PanelTab.usage => l10n(context, '用量与费用', 'Usage & cost'),
-  _PanelTab.tools => l10n(context, '内置工具', 'Built-in tools'),
-  _PanelTab.remote => l10n(context, '远程访问', 'Remote access'),
-  _PanelTab.diff ||
-  _PanelTab.files ||
-  _PanelTab.git ||
-  _PanelTab.search ||
-  _PanelTab.terminal ||
-  _PanelTab.ask => tab.labelFor(context),
-};
+/// 用量数字的紧凑写法：中文按“亿/万”，英文按 B/M/k。
+String _compactTokenCount(BuildContext context, int tokens) {
+  if (LocalePreferenceScope.languageOf(context) == AppLanguage.zh) {
+    if (tokens >= 100000000) {
+      return '${(tokens / 100000000).toStringAsFixed(1)}亿';
+    }
+    if (tokens >= 10000) {
+      return '${(tokens / 10000).toStringAsFixed(1)}万';
+    }
+    return '$tokens';
+  }
+  if (tokens >= 1000000000) {
+    return '${(tokens / 1000000000).toStringAsFixed(1)}B';
+  }
+  if (tokens >= 1000000) {
+    return '${(tokens / 1000000).toStringAsFixed(1)}M';
+  }
+  if (tokens >= 1000) {
+    return '${(tokens / 1000).toStringAsFixed(1)}k';
+  }
+  return '$tokens';
+}
 
-class _SidebarSectionLabel extends StatelessWidget {
-  const _SidebarSectionLabel({required this.label});
+/// “项目 N”分组标题：右侧的加号用于选择新会话的工作目录。
+class _SidebarProjectsHeader extends StatelessWidget {
+  const _SidebarProjectsHeader({
+    required this.count,
+    required this.onChooseFolder,
+  });
 
-  final String label;
+  final int count;
+  final VoidCallback onChooseFolder;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AthenaSpacing.lg,
-        AthenaSpacing.none,
-        AthenaSpacing.lg,
-        AthenaSpacing.xs,
+      key: const ValueKey('sidebar-projects-header'),
+      padding: const EdgeInsets.only(
+        left: AthenaSpacing.sm,
+        right: AthenaSpacing.xs,
       ),
-      child: Text(
-        label,
-        style: AthenaTextStyles.captionStrong.copyWith(
-          color: colors.textTertiary,
+      child: SizedBox(
+        height: AthenaSize.controlSm,
+        child: Row(
+          children: [
+            Text(
+              l10n(context, '项目', 'Projects'),
+              style: AthenaTextStyles.captionStrong.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+            const SizedBox(width: AthenaSpacing.xs2),
+            Text(
+              '$count',
+              style: AthenaTextStyles.numericSmall.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+            const Spacer(),
+            AthenaIconButton(
+              key: const ValueKey('sidebar-choose-folder'),
+              icon: AthenaIcons.createFolder,
+              tooltip: l10n(context, '选择文件夹', 'Choose folder'),
+              size: AthenaSize.controlSm,
+              iconSize: AthenaSize.iconSm,
+              onPressed: onChooseFolder,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
+/// 侧边栏主导航项：图标 + 文案，可带右侧的快捷键或统计数字。
 class _SidebarNavItem extends StatelessWidget {
   const _SidebarNavItem({
     required this.icon,
@@ -2633,7 +2611,7 @@ class _SidebarNavItem extends StatelessWidget {
     required this.onTap,
     this.selected = false,
     this.shortcut,
-    this.dense = false,
+    this.trailing,
   });
 
   final IconData icon;
@@ -2641,14 +2619,13 @@ class _SidebarNavItem extends StatelessWidget {
   final VoidCallback onTap;
   final bool selected;
   final String? shortcut;
-
-  /// 紧凑两列布局里使用的更小尺寸。
-  final bool dense;
+  final String? trailing;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final radius = BorderRadius.circular(AthenaRadius.row);
+    final trailingText = trailing ?? shortcut;
     return Padding(
       padding: const EdgeInsets.only(bottom: AthenaSpacing.xxs),
       child: AthenaPressable(
@@ -2666,45 +2643,111 @@ class _SidebarNavItem extends StatelessWidget {
           return AnimatedContainer(
             duration: AthenaMotion.fast,
             curve: AthenaMotion.standard,
-            height: dense
-                ? AthenaSpacing.xxl2
-                : AthenaSize.sidebarRowHeight + 2,
-            padding: EdgeInsets.symmetric(
-              horizontal: dense ? AthenaSpacing.xs : AthenaSpacing.sm,
-            ),
+            height: AthenaSize.sidebarRowHeight + AthenaSpacing.xxs,
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.sm),
             decoration: BoxDecoration(color: background, borderRadius: radius),
             child: Row(
               children: [
                 Icon(
                   icon,
-                  size: dense ? AthenaSize.iconSm : AthenaSize.iconMd,
+                  size: AthenaSize.iconMd,
                   color: selected ? colors.textPrimary : colors.iconDefault,
                 ),
-                SizedBox(width: dense ? AthenaSpacing.xs : AthenaSpacing.sm),
+                const SizedBox(width: AthenaSpacing.sm),
                 Expanded(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style:
-                        (dense
-                                ? AthenaTextStyles.captionStrong
-                                : AthenaTextStyles.ui)
-                            .copyWith(
-                              color: selected
-                                  ? colors.textPrimary
-                                  : colors.textSecondary,
-                              fontWeight: selected
-                                  ? AthenaFontWeight.medium
-                                  : AthenaFontWeight.normal,
-                            ),
+                    style: AthenaTextStyles.ui.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: selected
+                          ? AthenaFontWeight.medium
+                          : AthenaFontWeight.normal,
+                    ),
                   ),
                 ),
-                if (shortcut != null) AthenaKbd(label: shortcut!),
+                if (trailingText != null)
+                  Text(
+                    trailingText,
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.textTertiary,
+                    ),
+                  ),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// 侧边栏底部的本机用户区：头像、用户名、远程访问与设置入口。
+class _SidebarAccountBar extends StatelessWidget {
+  const _SidebarAccountBar({
+    required this.name,
+    required this.remoteSelected,
+    required this.onOpenRemote,
+    required this.onOpenSettings,
+  });
+
+  final String name;
+  final bool remoteSelected;
+  final VoidCallback onOpenRemote;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final display = name.isEmpty ? l10n(context, '本地用户', 'Local user') : name;
+    return Padding(
+      key: const ValueKey('sidebar-account'),
+      padding: const EdgeInsets.fromLTRB(
+        AthenaSpacing.md,
+        AthenaSpacing.xs,
+        AthenaSpacing.xs,
+        AthenaSpacing.sm,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: AthenaSize.controlSm,
+            height: AthenaSize.controlSm,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.controlOn,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              display.substring(0, 1).toUpperCase(),
+              style: AthenaTextStyles.captionStrong.copyWith(
+                color: colors.onFill,
+              ),
+            ),
+          ),
+          const SizedBox(width: AthenaSpacing.sm),
+          Expanded(
+            child: Text(
+              display,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AthenaTextStyles.ui.copyWith(color: colors.textPrimary),
+            ),
+          ),
+          AthenaIconButton(
+            icon: AthenaIcons.devices,
+            tooltip: l10n(context, '远程访问', 'Remote access'),
+            selected: remoteSelected,
+            onPressed: onOpenRemote,
+          ),
+          AthenaIconButton(
+            key: const ValueKey('sidebar-settings'),
+            icon: AthenaIcons.settings,
+            tooltip: l10n(context, '设置', 'Settings'),
+            onPressed: onOpenSettings,
+          ),
+        ],
       ),
     );
   }
@@ -2771,18 +2814,17 @@ List<_ProjectGroup> _groupSessionsByProject(List<SessionSummary> sessions) {
   return groups;
 }
 
+/// 项目分组行：文件夹标记 + 项目名，点击折叠或展开项目下的会话。
 class _ProjectGroupHeader extends StatelessWidget {
   const _ProjectGroupHeader({
     required this.label,
     required this.scratch,
-    required this.count,
     required this.collapsed,
     required this.onTap,
   });
 
   final String label;
   final bool scratch;
-  final int count;
   final bool collapsed;
   final VoidCallback onTap;
 
@@ -2790,57 +2832,49 @@ class _ProjectGroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final display = scratch ? l10n(context, '临时目录', 'Scratch') : label;
+    final radius = BorderRadius.circular(AthenaRadius.row);
     return AthenaPressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(AthenaRadius.lg),
+      borderRadius: radius,
       semanticLabel: display,
       builder: (context, state) {
-        return Container(
-          height: AthenaSize.controlMd,
-          padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.xs2),
+        return AnimatedContainer(
+          duration: AthenaMotion.fast,
+          curve: AthenaMotion.standard,
+          height: AthenaSize.sidebarRowHeight + AthenaSpacing.xxs,
+          padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.sm),
           decoration: BoxDecoration(
             color: state.active ? colors.bgHover : AthenaColors.transparent,
-            borderRadius: BorderRadius.circular(AthenaRadius.lg),
+            borderRadius: radius,
           ),
           child: Row(
             children: [
-              AnimatedRotation(
-                turns: collapsed ? -0.25 : 0,
-                duration: AthenaMotion.fast,
-                curve: AthenaMotion.standard,
-                child: Icon(
-                  AthenaIcons.keyboardArrowDown,
-                  size: AthenaSize.iconSm,
-                  color: colors.textTertiary,
-                ),
-              ),
-              const SizedBox(width: AthenaSpacing.xxs),
-              if (!scratch) ...[
-                _ProjectMark(color: _projectColorFor(colors, label)),
-                const SizedBox(width: AthenaSpacing.xs2),
-              ] else
+              if (scratch)
                 Icon(
                   AthenaIcons.hourglass,
-                  size: AthenaSize.iconSm,
+                  size: AthenaSize.iconMd,
                   color: colors.textTertiary,
-                ),
-              if (scratch) const SizedBox(width: AthenaSpacing.xs2),
+                )
+              else
+                _ProjectMark(color: colors.projectBlue),
+              const SizedBox(width: AthenaSpacing.xs2),
               Expanded(
                 child: Text(
                   display,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AthenaTextStyles.captionStrong.copyWith(
-                    color: colors.textSecondary,
+                  style: AthenaTextStyles.ui.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: AthenaFontWeight.medium,
                   ),
                 ),
               ),
-              Text(
-                '$count',
-                style: AthenaTextStyles.numericSmall.copyWith(
+              if (collapsed)
+                Icon(
+                  AthenaIcons.chevronRight,
+                  size: AthenaSize.iconSm,
                   color: colors.textTertiary,
                 ),
-              ),
             ],
           ),
         );
@@ -2849,24 +2883,7 @@ class _ProjectGroupHeader extends StatelessWidget {
   }
 }
 
-Color _projectColorFor(AthenaColors colors, String name) {
-  final palette = [
-    colors.projectBlue,
-    colors.projectPurple,
-    colors.projectGreen,
-    colors.projectOrange,
-    colors.projectPink,
-    colors.projectRed,
-    colors.projectYellow,
-    colors.projectSlate,
-  ];
-  var hash = 0;
-  for (final unit in name.codeUnits) {
-    hash = (hash * 31 + unit) & 0x7fffffff;
-  }
-  return palette[hash % palette.length];
-}
-
+/// 项目标记：实心文件夹，颜色与 Kettu 侧栏的蓝色项目图标一致。
 class _ProjectMark extends StatelessWidget {
   const _ProjectMark({required this.color});
 
@@ -2874,17 +2891,38 @@ class _ProjectMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      width: 18,
-      height: 18,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(AthenaRadius.sm + 1),
-      ),
-      child: Icon(AthenaIcons.folder, size: 12, color: colors.onFill),
+    return SizedBox.square(
+      dimension: AthenaSize.iconMd,
+      child: CustomPaint(painter: _ProjectMarkPainter(color)),
     );
   }
+}
+
+class _ProjectMarkPainter extends CustomPainter {
+  const _ProjectMarkPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final width = size.width;
+    final height = size.height;
+    final tab = RRect.fromRectAndRadius(
+      Rect.fromLTWH(width * 0.08, height * 0.14, width * 0.44, height * 0.32),
+      const Radius.circular(AthenaRadius.xs),
+    );
+    final body = RRect.fromRectAndRadius(
+      Rect.fromLTWH(width * 0.08, height * 0.28, width * 0.84, height * 0.58),
+      const Radius.circular(AthenaRadius.xxs),
+    );
+    canvas.drawRRect(tab, paint);
+    canvas.drawRRect(body, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ProjectMarkPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _SessionRow extends StatelessWidget {
@@ -2902,7 +2940,6 @@ class _SessionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final radius = BorderRadius.circular(AthenaRadius.row);
-    final statusColor = _sessionStatusColor(context, summary.status);
     final waiting = _isWaitingSummary(summary);
     final running =
         summary.status == SessionStatus.running ||
@@ -2922,28 +2959,21 @@ class _SessionRow extends StatelessWidget {
           semanticLabel: summary.title ?? '新会话',
           builder: (context, state) {
             final background = selected
-                ? colors.bgRaised
+                ? colors.bgSelected
                 : state.active
                 ? colors.bgHover
                 : AthenaColors.transparent;
             return AnimatedContainer(
               duration: AthenaMotion.fast,
               curve: AthenaMotion.standard,
-              height: AthenaSize.sidebarRowHeight,
+              height: AthenaSize.sidebarRowHeight + AthenaSpacing.xxs,
               padding: const EdgeInsets.only(
-                left: AthenaSpacing.sm,
-                right: AthenaSpacing.xs2,
+                left: AthenaSpacing.sm + AthenaSize.iconMd + AthenaSpacing.xs2,
+                right: AthenaSpacing.sm,
               ),
               decoration: BoxDecoration(
                 color: background,
                 borderRadius: radius,
-                border: selected
-                    ? Border.all(
-                        color: colors.borderSubtle,
-                        width: AthenaSize.hairline,
-                      )
-                    : null,
-                boxShadow: selected ? AthenaShadows.raised(context) : null,
               ),
               child: Row(
                 children: [
@@ -2958,9 +2988,7 @@ class _SessionRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AthenaTextStyles.ui.copyWith(
-                        color: selected
-                            ? colors.textPrimary
-                            : colors.textSecondary,
+                        color: colors.textPrimary,
                         fontWeight: selected
                             ? AthenaFontWeight.medium
                             : AthenaFontWeight.normal,
@@ -2987,13 +3015,6 @@ class _SessionRow extends StatelessWidget {
                         color: colors.textTertiary,
                       ),
                     ),
-                  if (!waiting && !running) ...[
-                    const SizedBox(width: AthenaSpacing.xs2),
-                    AthenaStatusDot(
-                      color: statusColor.withValues(alpha: 0.9),
-                      size: AthenaSize.statusDot,
-                    ),
-                  ],
                 ],
               ),
             );
@@ -11961,16 +11982,6 @@ String toolStatusLabel(ToolStatus status) => switch (status) {
   ToolStatus.failed => '失败',
   ToolStatus.cancelled => '已取消',
 };
-
-Color _sessionStatusColor(BuildContext context, SessionStatus status) {
-  final colors = context.colors;
-  return switch (status) {
-    SessionStatus.running || SessionStatus.awaitingPermission => colors.accent,
-    SessionStatus.failed => colors.danger,
-    SessionStatus.ready => colors.textSecondary,
-    _ => colors.textTertiary,
-  };
-}
 
 Color _toolStatusColor(BuildContext context, ToolStatus status) {
   final colors = context.colors;
