@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:athena_core/athena_core.dart';
 import 'package:athena_desktop/main.dart';
+import 'package:athena_desktop/src/l10n.dart';
 import 'package:athena_desktop/src/theme_preference.dart';
 import 'package:athena_desktop/src/daemon_client.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
@@ -273,5 +274,62 @@ void main() {
     addTearDown(reloaded.dispose);
     await reloaded.load();
     expect(reloaded.mode, ThemeMode.dark);
+  });
+
+  testWidgets('switches language to English and localizes shell', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final locale = LocalePreferenceController(
+      storePath:
+          '${Directory.systemTemp.path}/athena-test-locale-'
+          '${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    addTearDown(locale.dispose);
+    final controller = WorkbenchController(
+      connection: _PaletteConnection(),
+      locateDaemon: () async => _endpoint,
+      pickProject: () async => null,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      AthenaApp(
+        home: AthenaWorkbenchPage(controller: controller),
+        localeController: locale,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('新建会话'), findsOneWidget);
+
+    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('语言：中文'));
+    await tester.pumpAndSettle();
+    expect(locale.language, AppLanguage.en);
+    expect(find.text('New session'), findsOneWidget);
+    expect(find.text('Workbench panel'), findsOneWidget);
+    expect(find.text('Command palette ⌘K'), findsOneWidget);
+
+    await tester.tap(find.text('Command palette ⌘K'));
+    await tester.pumpAndSettle();
+    expect(find.text('Language: English'), findsOneWidget);
+  });
+
+  test('language preference persists to disk', () async {
+    final temp = await Directory.systemTemp.createTemp('athena-locale-');
+    addTearDown(() => temp.delete(recursive: true));
+    final path = '${temp.path}/desktop_prefs.json';
+    final first = LocalePreferenceController(storePath: path);
+    addTearDown(first.dispose);
+    await first.load();
+    await first.setLanguage(AppLanguage.en);
+    expect(await File(path).readAsString(), contains('"language":"en"'));
+    final second = LocalePreferenceController(storePath: path);
+    addTearDown(second.dispose);
+    await second.load();
+    expect(second.language, AppLanguage.en);
   });
 }

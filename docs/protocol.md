@@ -231,6 +231,10 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - 桌面主题偏好保存在 `<athenaHome>/desktop_prefs.json` 的 `themeMode`
   （`system` / `light` / `dark`），由 `ThemePreferenceController` 管理；命令面板
   「切换主题：…」在跟随系统 / 浅色 / 深色间循环。
+- 界面语言偏好保存在同一文件的 `language`（`zh` / `en`），由
+  `LocalePreferenceController` 与 `LocalePreferenceScope` 管理，`l10n(context, zh, en)`
+  提供字符串选择；命令面板「语言：中文 / Language: English」切换并持久化。当前已本地化
+  侧栏、命令面板主要动作与右侧面板标签/标题，面板内部深度文案仍在逐步迁移（默认中文）。
 
 ### 插话、分叉与子会话
 

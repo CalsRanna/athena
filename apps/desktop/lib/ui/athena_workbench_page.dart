@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:athena_core/athena_core.dart';
 import 'package:athena_desktop/src/command_risk.dart';
+import 'package:athena_desktop/src/l10n.dart';
 import 'package:athena_desktop/src/theme_preference.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
 import 'package:athena_ui/athena_ui.dart';
@@ -39,6 +40,38 @@ enum _PanelTab {
 
   final String label;
   final String title;
+
+  String labelFor(BuildContext context) => switch (this) {
+    _PanelTab.diff => 'Diff',
+    _PanelTab.files => l10n(context, '文件', 'Files'),
+    _PanelTab.git => 'Git',
+    _PanelTab.search => l10n(context, '搜索', 'Search'),
+    _PanelTab.terminal => l10n(context, '终端', 'Terminal'),
+    _PanelTab.ask => l10n(context, '问答', 'Ask'),
+    _PanelTab.routines => l10n(context, '任务', 'Tasks'),
+    _PanelTab.workflows => l10n(context, '流程', 'Flows'),
+    _PanelTab.usage => l10n(context, '用量', 'Usage'),
+    _PanelTab.artifacts => l10n(context, '制品', 'Artifacts'),
+    _PanelTab.extensions => l10n(context, '扩展', 'Extensions'),
+    _PanelTab.tools => l10n(context, '工具', 'Tools'),
+    _PanelTab.remote => l10n(context, '远程', 'Remote'),
+  };
+
+  String titleFor(BuildContext context) => switch (this) {
+    _PanelTab.diff => l10n(context, 'Diff 审查', 'Diff review'),
+    _PanelTab.files => l10n(context, '文件', 'Files'),
+    _PanelTab.git => 'Git',
+    _PanelTab.search => l10n(context, '搜索', 'Search'),
+    _PanelTab.terminal => l10n(context, '终端', 'Terminal'),
+    _PanelTab.ask => l10n(context, '旁路问答', 'Side question'),
+    _PanelTab.routines => l10n(context, '定时任务', 'Routines'),
+    _PanelTab.workflows => l10n(context, '工作流', 'Workflows'),
+    _PanelTab.usage => l10n(context, '用量与费用', 'Usage & cost'),
+    _PanelTab.artifacts => 'Artifacts',
+    _PanelTab.extensions => l10n(context, '扩展', 'Extensions'),
+    _PanelTab.tools => l10n(context, '内置工具', 'Built-in tools'),
+    _PanelTab.remote => l10n(context, '远程访问', 'Remote access'),
+  };
 }
 
 /// Athena 最小工作台：左侧会话列表，右侧对话区与输入框。
@@ -113,6 +146,13 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     setState(() {});
   }
 
+  void _cycleLanguage() {
+    final preferences = LocalePreferenceScope.maybeOf(context);
+    if (preferences == null) return;
+    preferences.cycle();
+    setState(() {});
+  }
+
   void _openUpdate() {
     setState(() => _showUpdate = true);
   }
@@ -131,13 +171,17 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     final controller = _controller;
     final actions = <_PaletteAction>[
       _PaletteAction(
-        label: '新建会话',
-        hint: '当前窗格',
+        label: l10n(context, '新建会话', 'New session'),
+        hint: l10n(context, '当前窗格', 'Current pane'),
         onRun: () => unawaited(controller.createSession()),
       ),
       _PaletteAction(
-        label: '添加分屏',
-        hint: '最多 ${WorkbenchController.maxPanes} 格',
+        label: l10n(context, '添加分屏', 'Add pane'),
+        hint: l10n(
+          context,
+          '最多 ${WorkbenchController.maxPanes} 格',
+          'Up to ${WorkbenchController.maxPanes} panes',
+        ),
         onRun: () => unawaited(controller.addPane()),
       ),
       if (controller.selectedSessionId != null)
@@ -154,19 +198,35 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
               onRun: () => unawaited(controller.handoffSession(agent.id)),
             ),
       _PaletteAction(
-        label: _showOverview ? '返回工作台' : '打开总览',
+        label: _showOverview
+            ? l10n(context, '返回工作台', 'Back to workbench')
+            : l10n(context, '打开总览', 'Open overview'),
         onRun: _toggleOverview,
       ),
       _PaletteAction(
-        label: '选择文件夹…',
+        label: l10n(context, '选择文件夹…', 'Choose folder…'),
         onRun: () => unawaited(controller.chooseProject()),
+      ),
+      _PaletteAction(
+        label: l10n(
+          context,
+          '语言：${LocalePreferenceScope.languageOf(context).label}',
+          'Language: ${LocalePreferenceScope.languageOf(context).label}',
+        ),
+        onRun: _cycleLanguage,
       ),
       _PaletteAction(
         label: '切换主题：${ThemePreferenceScope.maybeOf(context)?.label ?? '跟随系统'}',
         onRun: _cycleTheme,
       ),
-      _PaletteAction(label: '检查更新', onRun: _openUpdate),
-      _PaletteAction(label: '报告问题…', onRun: _openReport),
+      _PaletteAction(
+        label: l10n(context, '检查更新', 'Check for updates'),
+        onRun: _openUpdate,
+      ),
+      _PaletteAction(
+        label: l10n(context, '报告问题…', 'Report a problem…'),
+        onRun: _openReport,
+      ),
       if (controller.selectedProjectPath != null)
         _PaletteAction(label: '清除工作目录', onRun: controller.clearProject),
       if (controller.isTurnRunning)
@@ -1301,7 +1361,7 @@ class _Sidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
             child: _ActionButton(
-              label: '新建会话',
+              label: l10n(context, '新建会话', 'New session'),
               primary: true,
               onTap: () => unawaited(controller.createSession()),
             ),
@@ -1315,7 +1375,7 @@ class _Sidebar extends StatelessWidget {
                 AthenaSpacing.xs,
               ),
               child: Text(
-                '新会话 Agent',
+                l10n(context, '新会话 Agent', 'New session agent'),
                 style: AthenaTextStyles.caption.copyWith(
                   color: colors.textSecondary,
                 ),
@@ -1345,7 +1405,7 @@ class _Sidebar extends StatelessWidget {
               AthenaSpacing.xs,
             ),
             child: Text(
-              '工作目录',
+              l10n(context, '工作目录', 'Workspace'),
               style: AthenaTextStyles.caption.copyWith(
                 color: colors.textSecondary,
               ),
@@ -1357,7 +1417,12 @@ class _Sidebar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  controller.selectedProjectPath ?? '临时目录（未选择项目）',
+                  controller.selectedProjectPath ??
+                      l10n(
+                        context,
+                        '临时目录（未选择项目）',
+                        'Scratch directory (no project)',
+                      ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AthenaTextStyles.caption.copyWith(
@@ -1371,14 +1436,14 @@ class _Sidebar extends StatelessWidget {
                   children: [
                     Expanded(
                       child: _ActionButton(
-                        label: '选择文件夹',
+                        label: l10n(context, '选择文件夹', 'Choose folder'),
                         onTap: () => unawaited(controller.chooseProject()),
                       ),
                     ),
                     if (controller.selectedProjectPath != null) ...[
                       const SizedBox(width: AthenaSpacing.xs),
                       _ActionButton(
-                        label: '清除',
+                        label: l10n(context, '清除', 'Clear'),
                         onTap: controller.clearProject,
                       ),
                     ],
@@ -1393,7 +1458,7 @@ class _Sidebar extends StatelessWidget {
                 ? Padding(
                     padding: const EdgeInsets.all(AthenaSpacing.lg),
                     child: Text(
-                      '还没有会话',
+                      l10n(context, '还没有会话', 'No sessions yet'),
                       style: AthenaTextStyles.caption.copyWith(
                         color: colors.textTertiary,
                       ),
@@ -1417,22 +1482,31 @@ class _Sidebar extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
-            child: _ActionButton(label: '工作台面板', onTap: onTogglePanel),
+            child: _ActionButton(
+              label: l10n(context, '工作台面板', 'Workbench panel'),
+              onTap: onTogglePanel,
+            ),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
-            child: _ActionButton(label: '总览', onTap: onOpenOverview),
+            child: _ActionButton(
+              label: l10n(context, '总览', 'Overview'),
+              onTap: onOpenOverview,
+            ),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
-            child: _ActionButton(label: '命令面板 ⌘K', onTap: onOpenPalette),
+            child: _ActionButton(
+              label: l10n(context, '命令面板 ⌘K', 'Command palette ⌘K'),
+              onTap: onOpenPalette,
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(AthenaSpacing.lg),
             child: Text(
-              '已连接 daemon',
+              l10n(context, '已连接 daemon', 'Connected to daemon'),
               style: AthenaTextStyles.caption.copyWith(color: colors.success),
             ),
           ),
@@ -1943,7 +2017,7 @@ class _RightPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    tab.title,
+                    tab.titleFor(context),
                     style: AthenaTextStyles.bodyStrong.copyWith(
                       color: colors.textPrimary,
                     ),
@@ -1970,7 +2044,7 @@ class _RightPanel extends StatelessWidget {
                 for (final item in _PanelTab.values)
                   _ActionButton(
                     key: ValueKey('panel-tab-${item.name}'),
-                    label: item.label,
+                    label: item.labelFor(context),
                     primary: item == tab,
                     onTap: () => onSelectTab(item),
                   ),
