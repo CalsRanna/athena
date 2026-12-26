@@ -59,6 +59,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   bool _showPalette = false;
   bool _showOverview = false;
   bool _showReport = false;
+  bool _showUpdate = false;
   final TextEditingController _paletteQuery = TextEditingController();
 
   @override
@@ -112,23 +113,13 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     setState(() {});
   }
 
-  Future<void> _checkUpdates() async {
-    try {
-      final status = await _controller.checkForUpdates();
-      if (!mounted) return;
-      final message = status.error != null
-          ? '检查更新失败：${status.error}'
-          : status.available
-          ? '发现新版本 ${status.latestVersion}（当前 ${status.currentVersion}）'
-          : '已是最新版本 ${status.currentVersion}';
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text(message)));
-    } on Object catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('检查更新失败：${formatPortErrorMessage(error)}')),
-      );
-    }
+  void _openUpdate() {
+    setState(() => _showUpdate = true);
+  }
+
+  void _closeUpdate() {
+    if (!_showUpdate) return;
+    setState(() => _showUpdate = false);
   }
 
   void _closeReport() {
@@ -174,7 +165,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
         label: '切换主题：${ThemePreferenceScope.maybeOf(context)?.label ?? '跟随系统'}',
         onRun: _cycleTheme,
       ),
-      _PaletteAction(label: '检查更新', onRun: () => unawaited(_checkUpdates())),
+      _PaletteAction(label: '检查更新', onRun: _openUpdate),
       _PaletteAction(label: '报告问题…', onRun: _openReport),
       if (controller.selectedProjectPath != null)
         _PaletteAction(label: '清除工作目录', onRun: controller.clearProject),
@@ -287,6 +278,13 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
                       onClose: _closeReport,
                     ),
                   ),
+                if (_showUpdate && connected)
+                  Positioned.fill(
+                    child: _UpdateDialog(
+                      controller: _controller,
+                      onClose: _closeUpdate,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -362,6 +360,181 @@ class _PaletteAction {
   final String label;
   final String? hint;
   final VoidCallback onRun;
+}
+
+class _UpdateDialog extends StatefulWidget {
+  const _UpdateDialog({required this.controller, required this.onClose});
+
+  final WorkbenchController controller;
+  final VoidCallback onClose;
+
+  @override
+  State<_UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<_UpdateDialog> {
+  UpdateStatus? _status;
+  bool _loading = true;
+  bool _downloading = false;
+  String? _error;
+  String? _downloadPath;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_check());
+  }
+
+  Future<void> _check() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final status = await widget.controller.checkForUpdates();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _download() async {
+    final url = _status?.url;
+    if (url == null || _downloading) return;
+    setState(() {
+      _downloading = true;
+      _error = null;
+      _downloadPath = null;
+    });
+    try {
+      final result = await widget.controller.downloadUpdate(url);
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _downloadPath = result.path;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    final status = _status;
+    return Material(
+      color: colors.scrim,
+      child: Center(
+        child: Container(
+          width: AthenaSpacing.xxxl * 18,
+          padding: const EdgeInsets.all(AthenaSpacing.lg),
+          decoration: BoxDecoration(
+            color: colors.bgSurface,
+            borderRadius: BorderRadius.circular(AthenaRadius.xl),
+            border: Border.all(
+              color: colors.borderStrong,
+              width: AthenaSize.borderWidth,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '检查更新',
+                style: AthenaTextStyles.title.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              Text('当前版本：$athenaVersion', style: caption),
+              const SizedBox(height: AthenaSpacing.md),
+              if (_error != null) _PanelError(text: _error!),
+              if (_loading)
+                Text('正在检查更新源…', style: caption)
+              else if (status != null) ...[
+                if (status.error != null)
+                  Text(
+                    '检查失败：${status.error}',
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.danger,
+                    ),
+                  )
+                else if (status.available) ...[
+                  Text(
+                    '发现新版本 ${status.latestVersion}',
+                    style: AthenaTextStyles.bodyStrong.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  if (status.notes != null) ...[
+                    const SizedBox(height: AthenaSpacing.xs),
+                    Text(status.notes!, style: caption),
+                  ],
+                  const SizedBox(height: AthenaSpacing.sm),
+                  if (status.url != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: _ActionButton(
+                        key: const ValueKey('update-download'),
+                        label: _downloading ? '下载中…' : '下载更新',
+                        primary: true,
+                        onTap: _downloading
+                            ? () {}
+                            : () => unawaited(_download()),
+                      ),
+                    )
+                  else
+                    Text('更新源未提供下载地址', style: caption),
+                ] else
+                  Text(
+                    '已是最新版本 ${status.currentVersion}',
+                    style: AthenaTextStyles.bodyStrong.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                if (_downloadPath != null) ...[
+                  const SizedBox(height: AthenaSpacing.sm),
+                  Text(
+                    '已下载：$_downloadPath',
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.success,
+                    ),
+                  ),
+                ],
+              ],
+              const SizedBox(height: AthenaSpacing.md),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  _ActionButton(
+                    key: const ValueKey('update-close'),
+                    label: '关闭',
+                    onTap: widget.onClose,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ProblemReportDialog extends StatefulWidget {

@@ -119,6 +119,7 @@ abstract final class HostMethods {
   // 支持与问题报告。
   static const String reportsCreate = 'reports.create';
   static const String updateCheck = 'update.check';
+  static const String updateDownload = 'update.download';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

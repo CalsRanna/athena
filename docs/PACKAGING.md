@@ -28,7 +28,15 @@ daemon）。三平台构建产物由 `.github/workflows/release.yml` 在打 `v*`
   为 `.exe` 签名，证书转为 CI Secret（base64）在构建后导入。
 - **Linux**：生成 AppImage / tar.gz；如需签名，使用 `gpg --detach-sign` 生成 `.asc`。
 
-默认 CI 只产出未签名构建产物；签名步骤需配置上述 Secret 后启用。
+发布工作流中的签名步骤会检测对应 Secret，未配置时自动跳过并产出未签名构建：
+
+| 平台 | Secret | 对应脚本 |
+|---|---|---|
+| macOS | `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_SPECIFIC_PASSWORD` | `tools/release/sign_macos.sh`（codesign + notarytool + stapler） |
+| Windows | `WINDOWS_CERTIFICATE`、`WINDOWS_CERTIFICATE_PASSWORD` | `tools/release/sign_windows.ps1`（signtool） |
+| Linux | `GPG_PRIVATE_KEY` | `tools/release/sign_linux.sh`（gpg detached signature） |
+
+签名脚本只做密钥导入与签名/公证，不在仓库或 CI 日志中保存任何密钥。
 
 ## 自动更新
 
@@ -40,4 +48,5 @@ daemon 的 `update.check` RPC 读取更新源（`ATHENA_UPDATE_FEED` 环境变�
 { "version": "0.2.0", "notes": "更新说明", "url": "https://example.com/download" }
 ```
 
-桌面端命令面板「检查更新」调用该 RPC 并提示是否有新版本；自动下载与静默安装尚未实现。
+桌面端命令面板「检查更新」打开更新对话框：显示新版本与说明，可点击「下载更新」调用
+`update.download` 把更新文件保存到 `<athenaHome>/updates/`；自动安装/重启尚未实现。

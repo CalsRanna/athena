@@ -32,5 +32,16 @@ void main() {
     );
     expect(status.available, isTrue);
     expect(status.latestVersion, '0.2.0');
+    final download = UpdateDownloadResult.fromJson(
+      const UpdateDownloadResult(
+        path: '/tmp/athena.zip',
+        sizeBytes: 42,
+      ).toJson(),
+    );
+    expect(download.sizeBytes, 42);
+    final params = UpdateDownloadParams.fromJson(
+      const UpdateDownloadParams(url: 'https://example.com/a.zip').toJson(),
+    );
+    expect(params.url, 'https://example.com/a.zip');
   });
 }

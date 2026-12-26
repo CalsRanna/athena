@@ -1336,6 +1336,13 @@ void main() {
       url: 'https://example.com/release',
       error: null,
     ).toJson();
+    connection.handlers[HostMethods.updateDownload] = (params) {
+      expect((params! as Map)['url'], 'https://example.com/release');
+      return const UpdateDownloadResult(
+        path: '/tmp/updates/athena.zip',
+        sizeBytes: 123,
+      ).toJson();
+    };
     final controller = createController();
     addTearDown(controller.dispose);
     await controller.start();
@@ -1343,6 +1350,11 @@ void main() {
     expect(status.available, isTrue);
     expect(status.latestVersion, '0.2.0');
     expect(status.notes, '修复若干问题');
+    final downloaded = await controller.downloadUpdate(
+      'https://example.com/release',
+    );
+    expect(downloaded.path, '/tmp/updates/athena.zip');
+    expect(downloaded.sizeBytes, 123);
   });
 
   test('caps panes at nine', () async {

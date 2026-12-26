@@ -97,3 +97,33 @@ class UpdateStatus {
     ...withOptional({}, 'error', error),
   };
 }
+
+/// `update.download` 参数：把更新地址下载到本地更新目录。
+class UpdateDownloadParams {
+  const UpdateDownloadParams({required this.url, this.fileName});
+
+  factory UpdateDownloadParams.fromJson(JsonMap json) => UpdateDownloadParams(
+    url: jsonString(json, 'url'),
+    fileName: jsonStringOrNull(json, 'fileName'),
+  );
+
+  final String url;
+  final String? fileName;
+
+  JsonMap toJson() => {'url': url, ...withOptional({}, 'fileName', fileName)};
+}
+
+/// `update.download` 结果。
+class UpdateDownloadResult {
+  const UpdateDownloadResult({required this.path, required this.sizeBytes});
+
+  factory UpdateDownloadResult.fromJson(JsonMap json) => UpdateDownloadResult(
+    path: jsonString(json, 'path'),
+    sizeBytes: jsonInt(json, 'sizeBytes'),
+  );
+
+  final String path;
+  final int sizeBytes;
+
+  JsonMap toJson() => {'path': path, 'sizeBytes': sizeBytes};
+}

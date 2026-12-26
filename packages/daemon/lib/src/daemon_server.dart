@@ -38,6 +38,7 @@ class DaemonServer {
     required this._sshTargets,
     required this._reportsDir,
     required this._updateFeedPath,
+    required this._updatesDir,
   });
 
   static Future<DaemonServer> start({
@@ -63,6 +64,7 @@ class DaemonServer {
     String? sshTargetsPath,
     String? reportsDir,
     String? updateFeedPath,
+    String? updatesDir,
   }) async {
     final http = await HttpServer.bind(host, port);
     final registry =
@@ -118,6 +120,8 @@ class DaemonServer {
       reportsDir:
           reportsDir ?? '${athenaHome()}${Platform.pathSeparator}reports',
       updateFeedPath: updateFeedPath,
+      updatesDir:
+          updatesDir ?? '${athenaHome()}${Platform.pathSeparator}updates',
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -150,6 +154,7 @@ class DaemonServer {
   final SshTargetManager _sshTargets;
   final String _reportsDir;
   final String? _updateFeedPath;
+  final String _updatesDir;
   int _reportSequence = 0;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
@@ -397,6 +402,66 @@ class DaemonServer {
         url: null,
         error: formatPortErrorMessage(error),
       );
+    }
+  }
+
+  Future<UpdateDownloadResult> _downloadUpdate(
+    UpdateDownloadParams params,
+  ) async {
+    final uri = Uri.tryParse(params.url.trim());
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw const HostException(
+        PortErrorCode.invalidParams,
+        '更新地址必须是 http 或 https URL',
+      );
+    }
+    var fileName = params.fileName?.trim() ?? '';
+    if (fileName.isEmpty) {
+      final segments = uri.pathSegments.where((part) => part.isNotEmpty);
+      fileName = segments.isEmpty ? 'athena-update.bin' : segments.last;
+    }
+    fileName = fileName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
+    if (fileName.isEmpty || fileName == '.' || fileName == '..') {
+      fileName = 'athena-update.bin';
+    }
+    final directory = Directory(_updatesDir);
+    await directory.create(recursive: true);
+    final file = File('${directory.path}${Platform.pathSeparator}$fileName');
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(uri);
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
+      if (response.statusCode != 200) {
+        throw HostException(
+          PortErrorCode.internal,
+          '下载失败：HTTP ${response.statusCode}',
+        );
+      }
+      final sink = file.openWrite();
+      var size = 0;
+      try {
+        await for (final chunk in response) {
+          size += chunk.length;
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      return UpdateDownloadResult(path: file.path, sizeBytes: size);
+    } on HostException {
+      rethrow;
+    } on Object catch (error) {
+      throw HostException(
+        PortErrorCode.internal,
+        '下载失败：${formatPortErrorMessage(error)}',
+      );
+    } finally {
+      client.close(force: true);
     }
   }
 
@@ -867,6 +932,9 @@ class DaemonServer {
             .toJson();
       case HostMethods.updateCheck:
         return (await _checkUpdate()).toJson();
+      case HostMethods.updateDownload:
+        return (await _downloadUpdate(UpdateDownloadParams.fromJson(params)))
+            .toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:

@@ -884,6 +884,21 @@ class WorkbenchController extends ChangeNotifier {
     return RemoteStatus.fromJson(jsonValueMap(result, r'$.remoteConfigure'));
   }
 
+  /// 下载更新文件到 daemon 的更新目录。
+  Future<UpdateDownloadResult> downloadUpdate(
+    String url, {
+    String? fileName,
+  }) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.updateDownload,
+      UpdateDownloadParams(url: url, fileName: fileName).toJson(),
+    );
+    return UpdateDownloadResult.fromJson(
+      jsonValueMap(result, r'$.updateDownload'),
+    );
+  }
+
   /// 检查是否有新版本可用。
   Future<UpdateStatus> checkForUpdates() async {
     if (!isConnected) throw StateError('未连接 daemon');

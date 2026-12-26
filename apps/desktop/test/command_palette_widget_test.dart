@@ -101,6 +101,20 @@ class _PaletteConnection implements DaemonConnection {
       case HostMethods.sessionsWatch:
       case HostMethods.sessionsUnwatch:
         return null;
+      case HostMethods.updateCheck:
+        return const UpdateStatus(
+          currentVersion: '0.1.0',
+          latestVersion: '0.2.0',
+          available: true,
+          notes: '修复若干问题',
+          url: 'https://example.com/athena.zip',
+          error: null,
+        ).toJson();
+      case HostMethods.updateDownload:
+        return const UpdateDownloadResult(
+          path: '/tmp/updates/athena.zip',
+          sizeBytes: 42,
+        ).toJson();
       case HostMethods.reportsCreate:
         final map = (params! as Map).cast<String, Object?>();
         expect(map['title'], '崩溃');
@@ -231,6 +245,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('report-cancel')));
     await tester.pumpAndSettle();
     expect(find.text('报告问题'), findsNothing);
+
+    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('检查更新'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本 0.2.0'), findsOneWidget);
+    expect(find.text('修复若干问题'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update-download')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('/tmp/updates/athena.zip'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('检查更新'), findsNothing);
   });
 
   test('theme preference persists to disk', () async {

@@ -99,6 +99,7 @@ void main() {
       sshTargetsPath: '${routineDir.path}/ssh_targets.json',
       reportsDir: '${routineDir.path}/reports',
       updateFeedPath: '${routineDir.path}/update_feed.json',
+      updatesDir: '${routineDir.path}/updates',
     );
   });
 
