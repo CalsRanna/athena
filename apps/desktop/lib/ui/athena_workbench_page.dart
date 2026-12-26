@@ -5,6 +5,7 @@ import 'package:athena_desktop/src/command_risk.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
 import 'package:athena_ui/athena_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// 回答权限请求的回调：传入请求 id 与选项 id。
 typedef PermissionResponder = void Function(String requestId, String optionId);
@@ -30,6 +31,8 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   late final WorkbenchController _controller;
   late final bool _ownsController;
   bool _showDiffPanel = false;
+  bool _showPalette = false;
+  final TextEditingController _paletteQuery = TextEditingController();
 
   @override
   void initState() {
@@ -41,6 +44,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
 
   @override
   void dispose() {
+    _paletteQuery.dispose();
     if (_ownsController) _controller.dispose();
     super.dispose();
   }
@@ -49,13 +53,82 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     setState(() => _showDiffPanel = !_showDiffPanel);
   }
 
+  void _openPalette() {
+    if (_controller.connectionState != WorkbenchConnectionState.connected) {
+      return;
+    }
+    _paletteQuery.clear();
+    setState(() => _showPalette = true);
+  }
+
+  void _closePalette() {
+    if (!_showPalette) return;
+    setState(() => _showPalette = false);
+  }
+
+  List<_PaletteAction> _paletteActions() {
+    final controller = _controller;
+    final actions = <_PaletteAction>[
+      _PaletteAction(
+        label: '新建会话',
+        hint: '当前窗格',
+        onRun: () => unawaited(controller.createSession()),
+      ),
+      _PaletteAction(
+        label: '添加分屏',
+        hint: '最多 ${WorkbenchController.maxPanes} 格',
+        onRun: () => unawaited(controller.addPane()),
+      ),
+      _PaletteAction(
+        label: '选择文件夹…',
+        onRun: () => unawaited(controller.chooseProject()),
+      ),
+      if (controller.selectedProjectPath != null)
+        _PaletteAction(label: '清除工作目录', onRun: controller.clearProject),
+      if (controller.isTurnRunning)
+        _PaletteAction(
+          label: '停止当前回合',
+          onRun: () => unawaited(controller.cancelTurn()),
+        ),
+      _PaletteAction(
+        label: _showDiffPanel ? '隐藏 Diff 面板' : '打开 Diff 面板',
+        onRun: _toggleDiffPanel,
+      ),
+      for (final agent in controller.agents)
+        if (agent.available)
+          _PaletteAction(
+            label: '切换 Agent：${agent.name}',
+            hint: agent.id == controller.selectedAgentId ? '当前' : null,
+            onRun: () => controller.selectAgent(agent.id),
+          ),
+      for (final summary in controller.sessions)
+        _PaletteAction(
+          label: '打开会话：${summary.title ?? '新会话'}',
+          hint: summary.id == controller.selectedSessionId ? '当前' : null,
+          onRun: () => unawaited(controller.selectSession(summary.id)),
+        ),
+    ];
+    final query = _paletteQuery.text.trim().toLowerCase();
+    if (query.isEmpty) return actions;
+    return [
+      for (final action in actions)
+        if (action.label.toLowerCase().contains(query)) action,
+    ];
+  }
+
+  void _runPaletteAction(_PaletteAction action) {
+    _closePalette();
+    action.onRun();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
         final state = _controller.connectionState;
-        return Scaffold(
+        final connected = state == WorkbenchConnectionState.connected;
+        final scaffold = Scaffold(
           body: switch (state) {
             WorkbenchConnectionState.connecting => const _StatusView(
               message: '正在连接本地 daemon…',
@@ -71,10 +144,205 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
               controller: _controller,
               showDiffPanel: _showDiffPanel,
               onToggleDiffPanel: _toggleDiffPanel,
+              onOpenPalette: _openPalette,
             ),
           },
         );
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+                _openPalette,
+            const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+                _openPalette,
+            const SingleActivator(LogicalKeyboardKey.escape): _closePalette,
+          },
+          child: Focus(
+            autofocus: true,
+            child: Stack(
+              children: [
+                Positioned.fill(child: scaffold),
+                if (_showPalette && connected)
+                  Positioned.fill(
+                    child: _CommandPalette(
+                      queryController: _paletteQuery,
+                      actions: _paletteActions(),
+                      onQueryChanged: () => setState(() {}),
+                      onSelect: _runPaletteAction,
+                      onClose: _closePalette,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
       },
+    );
+  }
+}
+
+class _PaletteAction {
+  const _PaletteAction({required this.label, this.hint, required this.onRun});
+
+  final String label;
+  final String? hint;
+  final VoidCallback onRun;
+}
+
+class _CommandPalette extends StatelessWidget {
+  const _CommandPalette({
+    required this.queryController,
+    required this.actions,
+    required this.onQueryChanged,
+    required this.onSelect,
+    required this.onClose,
+  });
+
+  final TextEditingController queryController;
+  final List<_PaletteAction> actions;
+  final VoidCallback onQueryChanged;
+  final ValueChanged<_PaletteAction> onSelect;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.lg);
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        onTap: onClose,
+        child: ColoredBox(
+          color: colors.scrim,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AthenaSpacing.xxl,
+                AthenaSpacing.xxl * 2,
+                AthenaSpacing.xxl,
+                AthenaSpacing.xxl,
+              ),
+              child: GestureDetector(
+                onTap: () {},
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Container(
+                    padding: const EdgeInsets.all(AthenaSpacing.md),
+                    decoration: BoxDecoration(
+                      color: colors.bgSurface,
+                      borderRadius: BorderRadius.circular(AthenaRadius.xxl),
+                      border: Border.all(
+                        color: colors.borderStrong,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: queryController,
+                          autofocus: true,
+                          onChanged: (_) => onQueryChanged(),
+                          onSubmitted: (_) {
+                            if (actions.isNotEmpty) onSelect(actions.first);
+                          },
+                          style: AthenaTextStyles.body.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                          cursorColor: colors.accent,
+                          decoration: InputDecoration(
+                            hintText: '搜索命令或会话…',
+                            hintStyle: AthenaTextStyles.body.copyWith(
+                              color: colors.textPlaceholder,
+                            ),
+                            filled: true,
+                            fillColor: colors.bgSubtle,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AthenaSpacing.md,
+                              vertical: AthenaSpacing.sm,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: radius,
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: radius,
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: radius,
+                              borderSide: BorderSide(
+                                color: colors.controlOn,
+                                width: AthenaSize.borderWidthFocus,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AthenaSpacing.sm),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 320),
+                          child: actions.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.all(
+                                    AthenaSpacing.md,
+                                  ),
+                                  child: Text(
+                                    '没有匹配的命令',
+                                    style: AthenaTextStyles.caption.copyWith(
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                )
+                              : ListView.builder(
+                                  shrinkWrap: true,
+                                  itemCount: actions.length,
+                                  itemBuilder: (context, index) {
+                                    final action = actions[index];
+                                    return InkWell(
+                                      borderRadius: radius,
+                                      onTap: () => onSelect(action),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: AthenaSpacing.md,
+                                          vertical: AthenaSpacing.sm,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                action.label,
+                                                style: AthenaTextStyles.body
+                                                    .copyWith(
+                                                      color: colors.textPrimary,
+                                                    ),
+                                              ),
+                                            ),
+                                            if (action.hint != null)
+                                              Text(
+                                                action.hint!,
+                                                style: AthenaTextStyles.caption
+                                                    .copyWith(
+                                                      color:
+                                                          colors.textTertiary,
+                                                    ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -84,11 +352,13 @@ class _ConnectedWorkbench extends StatelessWidget {
     required this.controller,
     required this.showDiffPanel,
     required this.onToggleDiffPanel,
+    required this.onOpenPalette,
   });
 
   final WorkbenchController controller;
   final bool showDiffPanel;
   final VoidCallback onToggleDiffPanel;
+  final VoidCallback onOpenPalette;
 
   @override
   Widget build(BuildContext context) {
@@ -96,7 +366,7 @@ class _ConnectedWorkbench extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Sidebar(controller: controller),
+        _Sidebar(controller: controller, onOpenPalette: onOpenPalette),
         Expanded(
           child: _PaneGrid(
             controller: controller,
@@ -172,9 +442,10 @@ class _PaneGrid extends StatelessWidget {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.controller});
+  const _Sidebar({required this.controller, required this.onOpenPalette});
 
   final WorkbenchController controller;
+  final VoidCallback onOpenPalette;
 
   @override
   Widget build(BuildContext context) {
@@ -325,6 +596,10 @@ class _Sidebar extends StatelessWidget {
                       );
                     },
                   ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: _ActionButton(label: '命令面板 ⌘K', onTap: onOpenPalette),
           ),
           Padding(
             padding: const EdgeInsets.all(AthenaSpacing.lg),
