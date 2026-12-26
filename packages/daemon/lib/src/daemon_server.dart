@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:athena_agent_host/athena_agent_host.dart';
 import 'package:athena_core/athena_core.dart';
 import 'package:athena_plugin_host/athena_plugin_host.dart';
+import 'package:athena_remote_host/athena_remote_host.dart';
 
 import 'artifacts.dart';
 import 'native/browser.dart';
@@ -30,6 +31,8 @@ class DaemonServer {
     required this._workflows,
     required this._artifacts,
     required this._extensions,
+    required this._remoteBindAddress,
+    required this._remotePort,
   });
 
   static Future<DaemonServer> start({
@@ -47,6 +50,8 @@ class DaemonServer {
     String? artifactPublishedDir,
     ExtensionRegistry? extensions,
     String? extensionsDir,
+    String remoteBindAddress = '0.0.0.0',
+    int remotePort = 0,
   }) async {
     final http = await HttpServer.bind(host, port);
     final registry =
@@ -86,6 +91,8 @@ class DaemonServer {
       workflows: engine,
       artifacts: store,
       extensions: registry,
+      remoteBindAddress: remoteBindAddress,
+      remotePort: remotePort,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -110,6 +117,9 @@ class DaemonServer {
   final WorkflowEngine _workflows;
   final ArtifactStore _artifacts;
   final ExtensionRegistry _extensions;
+  final String _remoteBindAddress;
+  final int _remotePort;
+  RemoteHost? _remote;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
   final ComputerTools _computerTools = ComputerTools();
@@ -260,6 +270,38 @@ class DaemonServer {
       );
     }
     _send(socket, response);
+  }
+
+  Future<RemoteHost> _ensureRemote() async {
+    final existing = _remote;
+    if (existing != null) {
+      if (!existing.running) await existing.start();
+      return existing;
+    }
+    final host = RemoteHost(
+      rpc: _remoteDispatch,
+      bindAddress: _remoteBindAddress,
+      port: _remotePort,
+    );
+    await host.start();
+    _remote = host;
+    return host;
+  }
+
+  static const Set<String> _remoteAllowedMethods = {
+    HostMethods.sessionsList,
+    HostMethods.sessionsOpen,
+    HostMethods.sessionsSnapshot,
+    HostMethods.sessionsPrompt,
+    HostMethods.sessionsCancel,
+    HostMethods.permissionsRespond,
+  };
+
+  Future<Object?> _remoteDispatch(String method, JsonMap params) {
+    if (!_remoteAllowedMethods.contains(method)) {
+      throw HostException(PortErrorCode.unknownMethod, '远程端不允许调用：$method');
+    }
+    return _dispatch(method, params);
   }
 
   Future<Object?> _dispatch(String method, JsonMap params) async {
@@ -587,6 +629,29 @@ class DaemonServer {
         return _computerTools.screenshot().then(
           (path) => ComputerScreenshotResult(path: path).toJson(),
         );
+      case HostMethods.remoteCreatePairing:
+        final host = await _ensureRemote();
+        final pairing = await host.createPairing();
+        return pairing.toOffer().toJson();
+      case HostMethods.remoteCancelPairing:
+        _remote?.cancelPairing();
+        return null;
+      case HostMethods.remoteStatus:
+        final host = _remote;
+        if (host == null || !host.running) {
+          return const RemoteStatus(
+            running: false,
+            url: null,
+            pairedConnections: 0,
+            pairing: null,
+          ).toJson();
+        }
+        return RemoteStatus(
+          running: true,
+          url: host.baseUrl,
+          pairedConnections: host.pairedConnections,
+          pairing: host.currentPairing?.toOffer(),
+        ).toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:
@@ -605,6 +670,7 @@ class DaemonServer {
   }
 
   void _broadcast(HostEvent event) {
+    _remote?.publishEvent(event.toJson());
     final message = PortEvent(event: event.toJson());
     for (final socket in _sockets.toList(growable: false)) {
       _send(socket, message);
@@ -624,6 +690,7 @@ class DaemonServer {
     if (_closed) return;
     _closed = true;
     _browser.dispose();
+    await _remote?.close();
     await _routines.close();
     await _workflows.close();
     await _workflowSubscription.cancel();

@@ -100,6 +100,11 @@ abstract final class HostMethods {
   static const String browserSnapshot = 'browser.snapshot';
   static const String devicesList = 'devices.list';
   static const String computerScreenshot = 'computer.screenshot';
+
+  // 远程访问。
+  static const String remoteStatus = 'remote.status';
+  static const String remoteCreatePairing = 'remote.createPairing';
+  static const String remoteCancelPairing = 'remote.cancelPairing';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。
