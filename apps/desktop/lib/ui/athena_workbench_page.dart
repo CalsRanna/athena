@@ -23,6 +23,9 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   final ScrollController _scroll = ScrollController();
   String _lastSignature = '';
 
+  /// 距底部超过该距离时不再自动跟随新消息。
+  static const double _autoScrollThreshold = 80;
+
   @override
   void initState() {
     super.initState();
@@ -48,6 +51,10 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
         : snapshot.entries.map(_entrySignature).join('|');
     if (signature == _lastSignature) return;
     _lastSignature = signature;
+    final stickToBottom =
+        !_scroll.hasClients ||
+        _scroll.position.extentAfter <= _autoScrollThreshold;
+    if (!stickToBottom) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       _scroll.jumpTo(_scroll.position.maxScrollExtent);
@@ -387,10 +394,14 @@ class _MainPane extends StatelessWidget {
                   controller: scroll,
                   padding: const EdgeInsets.all(AthenaSpacing.xl),
                   itemCount: snapshot.entries.length,
-                  itemBuilder: (context, index) => Padding(
-                    padding: const EdgeInsets.only(bottom: AthenaSpacing.lg),
-                    child: _EntryView(entry: snapshot.entries[index]),
-                  ),
+                  itemBuilder: (context, index) {
+                    final entry = snapshot.entries[index];
+                    return Padding(
+                      key: ValueKey(entry.id),
+                      padding: const EdgeInsets.only(bottom: AthenaSpacing.lg),
+                      child: _EntryView(entry: entry),
+                    );
+                  },
                 ),
         ),
         _Composer(controller: controller, composer: composer, onSend: onSend),
@@ -581,11 +592,8 @@ class _AgentMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Text(
-      entry.streaming ? '${entry.markdown}▍' : entry.markdown,
-      style: AthenaTextStyles.body.copyWith(color: colors.textPrimary),
-    );
+    final data = entry.streaming ? '${entry.markdown}▍' : entry.markdown;
+    return AthenaMarkdown(data: data);
   }
 }
 
@@ -608,9 +616,9 @@ class _ThoughtBlock extends StatelessWidget {
           style: AthenaTextStyles.caption.copyWith(color: colors.textTertiary),
         ),
         const SizedBox(height: AthenaSpacing.xs),
-        Text(
-          entry.streaming ? '${entry.markdown}…' : entry.markdown,
-          style: AthenaTextStyles.body.copyWith(color: colors.textTertiary),
+        AthenaMarkdown(
+          data: entry.streaming ? '${entry.markdown}…' : entry.markdown,
+          baseStyle: AthenaTextStyles.body.copyWith(color: colors.textTertiary),
         ),
       ],
     );

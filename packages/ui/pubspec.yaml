@@ -12,6 +12,9 @@ dependencies:
     sdk: flutter
   athena_core:
     path: ../core
+  flutter_markdown_plus: ^1.1.0
+  highlight: ^0.7.0
+  markdown: ^7.4.0
 
 dev_dependencies:
   flutter_test:

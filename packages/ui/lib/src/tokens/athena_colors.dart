@@ -22,6 +22,12 @@ class AthenaColors {
     required this.textPlaceholder,
     required this.textDisabled,
     required this.iconDefault,
+    required this.syntaxKeyword,
+    required this.syntaxString,
+    required this.syntaxNumber,
+    required this.syntaxFunction,
+    required this.syntaxType,
+    required this.syntaxComment,
     required this.accent,
     required this.attention,
     required this.controlOn,
@@ -63,6 +69,14 @@ class AthenaColors {
   final Color textPlaceholder;
   final Color textDisabled;
   final Color iconDefault;
+
+  // 语法高亮
+  final Color syntaxKeyword;
+  final Color syntaxString;
+  final Color syntaxNumber;
+  final Color syntaxFunction;
+  final Color syntaxType;
+  final Color syntaxComment;
 
   // 强调与状态
   /// 品牌橙（Kettu `--send`），运行中/发送等主强调色。
@@ -113,6 +127,12 @@ class AthenaColors {
     textPlaceholder: Color(0xFF686868),
     textDisabled: Color(0xFF949494),
     iconDefault: Color(0xFF636363),
+    syntaxKeyword: Color(0xFF8250DF),
+    syntaxString: Color(0xFF1A7F4B),
+    syntaxNumber: Color(0xFFB05800),
+    syntaxFunction: Color(0xFF2463C7),
+    syntaxType: Color(0xFF8A6100),
+    syntaxComment: Color(0xFF8A929C),
     accent: Color(0xFFF2581B),
     attention: Color(0xFFC2410C),
     controlOn: Color(0xFF0060E2),
@@ -150,6 +170,12 @@ class AthenaColors {
     textPlaceholder: Color(0xFF98989B),
     textDisabled: Color(0xFF6E6E72),
     iconDefault: Color(0xFFA5A5A7),
+    syntaxKeyword: Color(0xFFC29BFF),
+    syntaxString: Color(0xFF5CC08E),
+    syntaxNumber: Color(0xFFF0A35E),
+    syntaxFunction: Color(0xFF79B0FF),
+    syntaxType: Color(0xFFE3B341),
+    syntaxComment: Color(0xFF7D8590),
     accent: Color(0xFFF2581B),
     attention: Color(0xFFFB8A55),
     controlOn: Color(0xFF5B9AFF),
@@ -190,6 +216,12 @@ class AthenaColors {
       textPlaceholder: Color.lerp(a.textPlaceholder, b.textPlaceholder, t)!,
       textDisabled: Color.lerp(a.textDisabled, b.textDisabled, t)!,
       iconDefault: Color.lerp(a.iconDefault, b.iconDefault, t)!,
+      syntaxKeyword: Color.lerp(a.syntaxKeyword, b.syntaxKeyword, t)!,
+      syntaxString: Color.lerp(a.syntaxString, b.syntaxString, t)!,
+      syntaxNumber: Color.lerp(a.syntaxNumber, b.syntaxNumber, t)!,
+      syntaxFunction: Color.lerp(a.syntaxFunction, b.syntaxFunction, t)!,
+      syntaxType: Color.lerp(a.syntaxType, b.syntaxType, t)!,
+      syntaxComment: Color.lerp(a.syntaxComment, b.syntaxComment, t)!,
       accent: Color.lerp(a.accent, b.accent, t)!,
       attention: Color.lerp(a.attention, b.attention, t)!,
       controlOn: Color.lerp(a.controlOn, b.controlOn, t)!,

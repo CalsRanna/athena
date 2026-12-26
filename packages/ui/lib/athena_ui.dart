@@ -3,6 +3,7 @@
 /// 对应 Kettu 的 `src/renderer/src/components` 与样式 token。
 library;
 
+export 'src/athena_markdown.dart';
 export 'src/athena_placeholder_page.dart';
 export 'src/theme/athena_theme.dart';
 export 'src/theme/athena_tokens.dart';
