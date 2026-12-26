@@ -57,6 +57,20 @@ abstract final class HostMethods {
 
   // 用量与费用。
   static const String usageSummary = 'usage.summary';
+
+  // Artifacts。
+  static const String artifactsList = 'artifacts.list';
+  static const String artifactsCreate = 'artifacts.create';
+  static const String artifactsGet = 'artifacts.get';
+  static const String artifactsUpdate = 'artifacts.update';
+  static const String artifactsRevert = 'artifacts.revert';
+  static const String artifactsDelete = 'artifacts.delete';
+  static const String artifactsExport = 'artifacts.export';
+  static const String artifactsPublish = 'artifacts.publish';
+  static const String artifactsUnpublish = 'artifacts.unpublish';
+  static const String artifactsCommentsList = 'artifacts.comments.list';
+  static const String artifactsCommentsAdd = 'artifacts.comments.add';
+  static const String artifactsCommentsResolve = 'artifacts.comments.resolve';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:athena_agent_host/athena_agent_host.dart';
 import 'package:athena_core/athena_core.dart';
 
+import 'artifacts.dart';
 import 'routines.dart';
 import 'workflows.dart';
 
@@ -22,6 +23,7 @@ class DaemonServer {
     required this._ownsHost,
     required this._routines,
     required this._workflows,
+    required this._artifacts,
   });
 
   static Future<DaemonServer> start({
@@ -33,6 +35,10 @@ class DaemonServer {
     String? routineStorePath,
     WorkflowEngine? workflows,
     String? workflowStorePath,
+    ArtifactStore? artifacts,
+    String? artifactStorePath,
+    String? artifactExportDir,
+    String? artifactPublishedDir,
   }) async {
     final http = await HttpServer.bind(host, port);
     final resolvedHost = agentHost ?? AgentHost();
@@ -46,6 +52,14 @@ class DaemonServer {
         WorkflowEngine(host: resolvedHost, storePath: workflowStorePath);
     await engine.load();
     engine.start();
+    final store =
+        artifacts ??
+        ArtifactStore(
+          storePath: artifactStorePath,
+          exportDir: artifactExportDir,
+          publishedDir: artifactPublishedDir,
+        );
+    await store.load();
     final server = DaemonServer._(
       http: http,
       host: host,
@@ -54,6 +68,7 @@ class DaemonServer {
       ownsHost: agentHost == null,
       routines: scheduler,
       workflows: engine,
+      artifacts: store,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -76,6 +91,7 @@ class DaemonServer {
   final bool _ownsHost;
   final RoutineScheduler _routines;
   final WorkflowEngine _workflows;
+  final ArtifactStore _artifacts;
   late final StreamSubscription<HostEvent> _eventsSubscription;
   late final StreamSubscription<WorkflowRun> _workflowSubscription;
   late final StreamSubscription<HttpRequest> _httpSubscription;
@@ -93,6 +109,8 @@ class DaemonServer {
   RoutineScheduler get routines => _routines;
 
   WorkflowEngine get workflows => _workflows;
+
+  ArtifactStore get artifacts => _artifacts;
 
   Uri get wsUri => Uri(scheme: 'ws', host: _host, port: port, path: '/ws');
 
@@ -329,6 +347,43 @@ class DaemonServer {
           WorkflowRunParams.fromJson(params).workflowId,
         );
         return run.toJson();
+      case HostMethods.artifactsList:
+        return _artifacts.list().map((artifact) => artifact.toJson()).toList();
+      case HostMethods.artifactsCreate:
+        final artifact = await _artifacts.create(
+          ArtifactCreateParams.fromJson(params),
+        );
+        return artifact.toJson();
+      case HostMethods.artifactsGet:
+        return _artifacts.get(ArtifactIdParams.fromJson(params).id).toJson();
+      case HostMethods.artifactsUpdate:
+        final artifact = await _artifacts.update(
+          ArtifactUpdateParams.fromJson(params),
+        );
+        return artifact.toJson();
+      case HostMethods.artifactsRevert:
+        final artifact = await _artifacts.revert(
+          ArtifactRevertParams.fromJson(params),
+        );
+        return artifact.toJson();
+      case HostMethods.artifactsDelete:
+        await _artifacts.delete(ArtifactIdParams.fromJson(params).id);
+        return null;
+      case HostMethods.artifactsCommentsList:
+        final comments = _artifacts.comments(
+          ArtifactCommentsListParams.fromJson(params).artifactId,
+        );
+        return comments.map((comment) => comment.toJson()).toList();
+      case HostMethods.artifactsCommentsAdd:
+        final comment = await _artifacts.addComment(
+          ArtifactCommentAddParams.fromJson(params),
+        );
+        return comment.toJson();
+      case HostMethods.artifactsCommentsResolve:
+        final comment = await _artifacts.resolveComment(
+          ArtifactCommentResolveParams.fromJson(params),
+        );
+        return comment.toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:

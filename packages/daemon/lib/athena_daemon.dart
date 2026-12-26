@@ -3,6 +3,7 @@
 /// 对应 Kettu 的 `src/daemon`。
 library;
 
+export 'src/artifacts.dart';
 export 'src/daemon_server.dart';
 export 'src/discovery.dart';
 export 'src/routines.dart';

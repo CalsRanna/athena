@@ -92,6 +92,9 @@ void main() {
       ),
       routineStorePath: '${routineDir.path}/routines.json',
       workflowStorePath: '${routineDir.path}/workflows.json',
+      artifactStorePath: '${routineDir.path}/artifacts.json',
+      artifactExportDir: '${routineDir.path}/exports',
+      artifactPublishedDir: '${routineDir.path}/published',
     );
   });
 
