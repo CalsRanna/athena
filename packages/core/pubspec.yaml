@@ -1,0 +1,12 @@
+name: athena_core
+description: Athena 核心共享层：协议契约、线程模型、实体与加密。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

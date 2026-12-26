@@ -1,0 +1,24 @@
+name: athena_daemon
+description: Athena 无头守护进程与 CLI，聚合各 host（对应 Kettu src/daemon）。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+dependencies:
+  athena_agent_host:
+    path: ../agent_host
+  athena_core:
+    path: ../core
+  athena_plugin_host:
+    path: ../plugin_host
+  athena_remote_host:
+    path: ../remote_host
+  athena_terminal_host:
+    path: ../terminal_host
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

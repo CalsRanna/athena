@@ -1,0 +1,18 @@
+# 路线图
+
+基线：Kettu v0.1.13。每个里程碑都是一个可独立验收的垂直切片。
+
+| 里程碑 | 内容 | 验收 |
+|---|---|---|
+| **M0 地基** | 仓库重置、pub workspace、协议契约（移植 `src/shared`）、设计 token、桌面壳、fake-agent、关键 spike | 空壳应用连上 daemon 跑通 fake-agent 流式会话 |
+| **M1 核心会话工作台** | 单会话 transcript（Markdown / 代码高亮 / 虚拟化）、审批（Diff + 风险命令 + 一键放行）、提问卡片、工作区与项目、Claude / Codex / OpenCode / Pi 适配 | 4 个 Agent 可对话并审批 |
+| **M2 多 Agent 并行** | 多分屏（最多九格）、worktree 隔离、侧栏状态、Fork / 插话 / 交接 / 子 Agent、通知、看板总览、命令面板 | 两个 Agent 并排改同一仓库 |
+| **M3 工作台面板** | 统一右侧面板：文件树与编辑器、Diff 审查、Git 状态 / PR / GitHub 引用、每会话终端、旁路问答、搜索 | 面板全部可用 |
+| **M4 自动化** | 可视化工作流（流程图 + 人工审核节点）、Routines 定时任务、用量与费用 | 一条多步工作流自动跑完 |
+| **M5 Artifacts** | 版本化网页 / 文档 / 幻灯片 / 画布、评论锚点、Word / PPT 导出、发布服务 | 生成并导出一份幻灯片 |
+| **M6 扩展生态** | 插件 API + 插件 host 沙箱、MCP 管理、Skills、Marketplace、Bots | 安装一个插件并在所有 Agent 生效 |
+| **M7 内置工具** | 内置浏览器、iOS / Android 设备控制、Computer use、Remote Desktop | Agent 能操作浏览器完成一次点击流程 |
+| **M8 远程与多端** | daemon / SSH 部署、E2EE 配对、LAN / 自建 relay、Web 客户端、移动端 | 手机扫码连回桌面端审批 |
+| **M9 打磨发布** | 主题 / i18n、自动更新、macOS / Windows / Linux 打包签名、问题报告、测试补齐 | 三平台可安装运行 |
+
+当前：**M0 进行中**（骨架已搭建）。

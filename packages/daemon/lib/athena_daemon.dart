@@ -1,0 +1,4 @@
+/// Athena 无头守护进程：聚合各 host，向桌面端与移动端提供 RPC。
+///
+/// 对应 Kettu 的 `src/daemon`。
+library;

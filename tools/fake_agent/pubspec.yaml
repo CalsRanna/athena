@@ -1,0 +1,11 @@
+name: athena_fake_agent
+description: 脚本化测试 Agent，用于开发与测试（对应 Kettu tools/fake-agent）。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+dev_dependencies:
+  lints: ^6.0.0

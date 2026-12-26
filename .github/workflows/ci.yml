@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # 与本地开发版本保持一致
+          flutter-version: 3.47.9
+          cache: true
+
+      # 所有成员共用一个 workspace lockfile，须在仓库根解析；
+      # 成员含 Flutter 包，故用 flutter pub get 而非 dart pub get。
+      - name: Pub get (workspace)
+        run: flutter pub get
+
+      - name: Format check
+        run: dart format --output=none --set-exit-if-changed packages apps tools
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test (packages/core)
+        working-directory: packages/core
+        run: dart test
+
+      - name: Test (packages/ui)
+        working-directory: packages/ui
+        run: flutter test
+
+      - name: Test (apps/desktop)
+        working-directory: apps/desktop
+        run: flutter test
