@@ -4,3 +4,4 @@
 library;
 
 export 'src/agent_host.dart';
+export 'src/driver/pi_driver.dart';
