@@ -526,6 +526,132 @@ class WorkbenchController extends ChangeNotifier {
     return UsageSummary.fromJson(jsonValueMap(result, r'$.usageSummary'));
   }
 
+  /// 列出所有 Artifacts。
+  Future<List<Artifact>> listArtifacts() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsList,
+      const {},
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        Artifact.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 创建 Artifact（初始版本 1）。
+  Future<Artifact> createArtifact(ArtifactCreateParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsCreate,
+      params.toJson(),
+    );
+    return Artifact.fromJson(jsonValueMap(result, r'$.artifactsCreate'));
+  }
+
+  /// 保存新版本。
+  Future<Artifact> updateArtifact(ArtifactUpdateParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsUpdate,
+      params.toJson(),
+    );
+    return Artifact.fromJson(jsonValueMap(result, r'$.artifactsUpdate'));
+  }
+
+  /// 把旧版本内容还原为新版本。
+  Future<Artifact> revertArtifact(ArtifactRevertParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsRevert,
+      params.toJson(),
+    );
+    return Artifact.fromJson(jsonValueMap(result, r'$.artifactsRevert'));
+  }
+
+  /// 删除 Artifact。
+  Future<void> deleteArtifact(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    await _connection.request(
+      HostMethods.artifactsDelete,
+      ArtifactIdParams(id: id).toJson(),
+    );
+  }
+
+  /// 列出制品评论。
+  Future<List<ArtifactComment>> listArtifactComments(String artifactId) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsCommentsList,
+      ArtifactCommentsListParams(artifactId: artifactId).toJson(),
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        ArtifactComment.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 添加评论。
+  Future<ArtifactComment> addArtifactComment(
+    ArtifactCommentAddParams params,
+  ) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsCommentsAdd,
+      params.toJson(),
+    );
+    return ArtifactComment.fromJson(jsonValueMap(result, r'$.commentsAdd'));
+  }
+
+  /// 解决一条评论。
+  Future<ArtifactComment> resolveArtifactComment(
+    ArtifactCommentResolveParams params,
+  ) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsCommentsResolve,
+      params.toJson(),
+    );
+    return ArtifactComment.fromJson(jsonValueMap(result, r'$.commentsResolve'));
+  }
+
+  /// 导出制品为文件。
+  Future<ArtifactExportResult> exportArtifact(
+    ArtifactExportParams params,
+  ) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsExport,
+      params.toJson(),
+    );
+    return ArtifactExportResult.fromJson(
+      jsonValueMap(result, r'$.artifactsExport'),
+    );
+  }
+
+  /// 发布制品。
+  Future<ArtifactPublishResult> publishArtifact(
+    ArtifactPublishParams params,
+  ) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.artifactsPublish,
+      params.toJson(),
+    );
+    return ArtifactPublishResult.fromJson(
+      jsonValueMap(result, r'$.artifactsPublish'),
+    );
+  }
+
+  /// 取消发布。
+  Future<void> unpublishArtifact(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    await _connection.request(
+      HostMethods.artifactsUnpublish,
+      ArtifactIdParams(id: id).toJson(),
+    );
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;

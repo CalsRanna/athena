@@ -893,6 +893,127 @@ void main() {
     expect(usage.models.single.model, 'fake-model');
   });
 
+  test('manages artifacts through the daemon', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    const version = ArtifactVersion(
+      version: 1,
+      content: {'markdown': '# 标题'},
+      note: '初稿',
+      createdAt: 1,
+    );
+    const artifact = Artifact(
+      id: 'a-1',
+      title: '文档',
+      kind: ArtifactKind.document,
+      currentVersion: 1,
+      versions: [version],
+      createdAt: 1,
+      updatedAt: 1,
+      publishedVersion: null,
+      publishedAt: null,
+    );
+    const comment = ArtifactComment(
+      id: 'c-1',
+      artifactId: 'a-1',
+      version: 1,
+      anchor: 'overall',
+      text: '补充',
+      resolved: false,
+      createdAt: 1,
+    );
+    connection.handlers[HostMethods.artifactsList] = (_) => [artifact.toJson()];
+    connection.handlers[HostMethods.artifactsCreate] = (_) => artifact.toJson();
+    connection.handlers[HostMethods.artifactsUpdate] = (_) => artifact
+        .copyWith(
+          currentVersion: 2,
+          versions: [
+            version,
+            const ArtifactVersion(
+              version: 2,
+              content: {'markdown': '# 新标题'},
+              note: null,
+              createdAt: 2,
+            ),
+          ],
+        )
+        .toJson();
+    connection.handlers[HostMethods.artifactsRevert] = (_) => artifact.toJson();
+    connection.handlers[HostMethods.artifactsDelete] = (_) => null;
+    connection.handlers[HostMethods.artifactsCommentsList] = (_) => [
+      comment.toJson(),
+    ];
+    connection.handlers[HostMethods.artifactsCommentsAdd] = (_) =>
+        comment.toJson();
+    connection.handlers[HostMethods.artifactsCommentsResolve] = (_) =>
+        comment.copyWith(resolved: true).toJson();
+    connection.handlers[HostMethods.artifactsExport] = (_) =>
+        const ArtifactExportResult(
+          format: 'html',
+          fileName: '文档-v1.html',
+          path: '/tmp/文档-v1.html',
+          sizeBytes: 100,
+        ).toJson();
+    connection.handlers[HostMethods.artifactsPublish] = (_) =>
+        const ArtifactPublishResult(
+          url: 'http://127.0.0.1:4567/p/a-1',
+          version: 1,
+          publishedAt: 2,
+        ).toJson();
+    connection.handlers[HostMethods.artifactsUnpublish] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect((await controller.listArtifacts()).single.id, 'a-1');
+    final created = await controller.createArtifact(
+      const ArtifactCreateParams(
+        title: '文档',
+        kind: ArtifactKind.document,
+        content: {'markdown': '# 标题'},
+      ),
+    );
+    expect(created.title, '文档');
+    final updated = await controller.updateArtifact(
+      const ArtifactUpdateParams(id: 'a-1', content: {'markdown': '# 新标题'}),
+    );
+    expect(updated.currentVersion, 2);
+    final reverted = await controller.revertArtifact(
+      const ArtifactRevertParams(id: 'a-1', version: 1),
+    );
+    expect(reverted.id, 'a-1');
+    final comments = await controller.listArtifactComments('a-1');
+    expect(comments.single.anchor, 'overall');
+    final added = await controller.addArtifactComment(
+      const ArtifactCommentAddParams(
+        artifactId: 'a-1',
+        anchor: 'overall',
+        text: '补充',
+      ),
+    );
+    expect(added.id, 'c-1');
+    final resolved = await controller.resolveArtifactComment(
+      const ArtifactCommentResolveParams(artifactId: 'a-1', commentId: 'c-1'),
+    );
+    expect(resolved.resolved, isTrue);
+    final exported = await controller.exportArtifact(
+      const ArtifactExportParams(id: 'a-1', format: 'html'),
+    );
+    expect(exported.path, '/tmp/文档-v1.html');
+    final published = await controller.publishArtifact(
+      const ArtifactPublishParams(id: 'a-1'),
+    );
+    expect(published.url, 'http://127.0.0.1:4567/p/a-1');
+    await controller.unpublishArtifact('a-1');
+    await controller.deleteArtifact('a-1');
+    expect(
+      connection.requests.where(
+        (request) => request.$1 == HostMethods.artifactsDelete,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

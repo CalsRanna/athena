@@ -26,7 +26,8 @@ enum _PanelTab {
   ask('问答', '旁路问答'),
   routines('任务', '定时任务'),
   workflows('流程', '工作流'),
-  usage('用量', '用量与费用');
+  usage('用量', '用量与费用'),
+  artifacts('制品', 'Artifacts');
 
   const _PanelTab(this.label, this.title);
 
@@ -1636,6 +1637,10 @@ class _RightPanel extends StatelessWidget {
                 key: const ValueKey('usage'),
                 controller: controller,
               ),
+              _PanelTab.artifacts => _ArtifactsPanel(
+                key: const ValueKey('artifacts'),
+                controller: controller,
+              ),
             },
           ),
         ],
@@ -2933,6 +2938,901 @@ class _UsageRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+String _artifactKindLabel(ArtifactKind kind) => switch (kind) {
+  ArtifactKind.document => '文档',
+  ArtifactKind.web => '网页',
+  ArtifactKind.slides => '幻灯片',
+  ArtifactKind.canvas => '画布',
+};
+
+String _artifactExportFormat(ArtifactKind kind) => switch (kind) {
+  ArtifactKind.document => 'docx',
+  ArtifactKind.slides => 'pptx',
+  ArtifactKind.web || ArtifactKind.canvas => 'html',
+};
+
+String _artifactExportLabel(ArtifactKind kind) => switch (kind) {
+  ArtifactKind.document => '导出 DOCX',
+  ArtifactKind.slides => '导出 PPTX',
+  ArtifactKind.web || ArtifactKind.canvas => '导出 HTML',
+};
+
+String _artifactSample(ArtifactKind kind) => switch (kind) {
+  ArtifactKind.document => '# 新文档\n\n在这里写正文。\n\n- 要点一\n- 要点二',
+  ArtifactKind.web =>
+    '<!DOCTYPE html>\n<html><body><h1>Hello Athena</h1></body></html>',
+  ArtifactKind.slides => '# 标题页\n- 要点一\n- 要点二\n\n# 第二页\n- 新的一段',
+  ArtifactKind.canvas =>
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">'
+        '<rect width="320" height="180" fill="#f6f8fa"/>'
+        '<text x="20" y="60" font-size="20">Canvas</text></svg>',
+};
+
+String _slidesToEditorText(JsonMap content) {
+  final raw = content['slides'];
+  if (raw is! List) return '';
+  final buffer = StringBuffer();
+  for (final item in raw) {
+    if (item is! Map) continue;
+    buffer.writeln('# ${item['title'] ?? ''}');
+    final bullets = item['bullets'];
+    if (bullets is List) {
+      for (final bullet in bullets) {
+        buffer.writeln('- $bullet');
+      }
+    }
+    final notes = item['notes'];
+    if (notes is String && notes.trim().isNotEmpty) {
+      buffer.writeln('> ${notes.trim()}');
+    }
+    buffer.writeln();
+  }
+  return buffer.toString().trimRight();
+}
+
+JsonMap _slidesFromEditorText(String text) {
+  final slides = <Map<String, Object?>>[];
+  Map<String, Object?>? current;
+  var bullets = <Object?>[];
+  String? notes;
+  void finish() {
+    final slideTitle = current?['title'];
+    if (current == null) return;
+    final slide = <String, Object?>{
+      'title': slideTitle,
+      'bullets': List<Object?>.from(bullets),
+    };
+    final note = notes;
+    if (note != null && note.trim().isNotEmpty) {
+      slide['notes'] = note.trim();
+    }
+    slides.add(slide);
+  }
+
+  for (final rawLine in text.split('\n')) {
+    final trimmed = rawLine.trim();
+    if (trimmed.startsWith('# ')) {
+      finish();
+      current = {'title': trimmed.substring(2).trim()};
+      bullets = <Object?>[];
+      notes = null;
+    } else if (trimmed.startsWith('> ')) {
+      final note = trimmed.substring(2).trim();
+      notes = notes == null ? note : '$notes\n$note';
+    } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+      if (current == null) {
+        current = {'title': ''};
+        bullets = <Object?>[];
+        notes = null;
+      }
+      bullets.add(trimmed.substring(2).trim());
+    } else if (trimmed.isNotEmpty) {
+      if (current == null) {
+        current = {'title': trimmed};
+        bullets = <Object?>[];
+        notes = null;
+      } else {
+        bullets.add(trimmed);
+      }
+    }
+  }
+  finish();
+  if (slides.isEmpty) {
+    return const {
+      'slides': [
+        {'title': '第一页', 'bullets': <Object?>[]},
+      ],
+    };
+  }
+  return {'slides': slides};
+}
+
+String _artifactToEditorText(ArtifactKind kind, JsonMap content) {
+  switch (kind) {
+    case ArtifactKind.document:
+      final markdown = content['markdown'];
+      return markdown is String ? markdown : '';
+    case ArtifactKind.web:
+      final html = content['html'];
+      return html is String ? html : '';
+    case ArtifactKind.slides:
+      return _slidesToEditorText(content);
+    case ArtifactKind.canvas:
+      final svg = content['svg'];
+      return svg is String ? svg : '';
+  }
+}
+
+JsonMap _artifactFromEditorText(ArtifactKind kind, String text) =>
+    switch (kind) {
+      ArtifactKind.document => {'markdown': text},
+      ArtifactKind.web => {'html': text},
+      ArtifactKind.slides => _slidesFromEditorText(text),
+      ArtifactKind.canvas => {'svg': text},
+    };
+
+List<({String title, List<String> bullets})> _artifactSlides(JsonMap content) {
+  final raw = content['slides'];
+  if (raw is! List) return const [];
+  final slides = <({String title, List<String> bullets})>[];
+  for (final item in raw) {
+    if (item is! Map) continue;
+    final title = item['title'];
+    final bullets = <String>[];
+    final rawBullets = item['bullets'];
+    if (rawBullets is List) {
+      for (final bullet in rawBullets) {
+        bullets.add('$bullet');
+      }
+    }
+    slides.add((title: title is String ? title : '', bullets: bullets));
+  }
+  return slides;
+}
+
+class _ArtifactsPanel extends StatefulWidget {
+  const _ArtifactsPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_ArtifactsPanel> createState() => _ArtifactsPanelState();
+}
+
+class _ArtifactsPanelState extends State<_ArtifactsPanel> {
+  final TextEditingController _newTitle = TextEditingController();
+  final TextEditingController _newContent = TextEditingController();
+  final TextEditingController _editContent = TextEditingController();
+  final TextEditingController _editNote = TextEditingController();
+  final TextEditingController _commentAnchor = TextEditingController(
+    text: 'overall',
+  );
+  final TextEditingController _commentText = TextEditingController();
+  List<Artifact> _artifacts = const [];
+  List<ArtifactComment> _comments = const [];
+  ArtifactKind _newKind = ArtifactKind.document;
+  bool _loading = true;
+  bool _busy = false;
+  bool _showCreate = false;
+  String? _error;
+  String? _status;
+  String? _selectedId;
+  int _selectedSlide = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _newTitle.dispose();
+    _newContent.dispose();
+    _editContent.dispose();
+    _editNote.dispose();
+    _commentAnchor.dispose();
+    _commentText.dispose();
+    super.dispose();
+  }
+
+  Artifact? get _selected {
+    for (final artifact in _artifacts) {
+      if (artifact.id == _selectedId) return artifact;
+    }
+    return null;
+  }
+
+  void _syncEditor(Artifact artifact) {
+    _editContent.text = _artifactToEditorText(
+      artifact.kind,
+      artifact.current.content,
+    );
+    _editNote.clear();
+    _commentAnchor.text = 'overall';
+    _selectedSlide = 0;
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final artifacts = await widget.controller.listArtifacts();
+      if (!mounted) return;
+      Artifact? selected;
+      for (final artifact in artifacts) {
+        if (artifact.id == _selectedId) selected = artifact;
+      }
+      selected ??= artifacts.isNotEmpty ? artifacts.first : null;
+      setState(() {
+        _artifacts = artifacts;
+        _selectedId = selected?.id;
+        _loading = false;
+      });
+      if (selected != null) {
+        _syncEditor(selected);
+        await _loadComments(selected.id);
+      } else {
+        setState(() => _comments = const []);
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadComments(String artifactId) async {
+    try {
+      final comments = await widget.controller.listArtifactComments(artifactId);
+      if (!mounted || _selectedId != artifactId) return;
+      setState(() => _comments = comments);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _error = formatPortErrorMessage(error));
+    }
+  }
+
+  Future<void> _selectArtifact(Artifact artifact) async {
+    setState(() {
+      _selectedId = artifact.id;
+      _comments = const [];
+      _error = null;
+      _status = null;
+    });
+    _syncEditor(artifact);
+    await _loadComments(artifact.id);
+  }
+
+  Future<void> _busyRun(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      await _refresh();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _create() async {
+    final title = _newTitle.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = '请填写制品标题');
+      return;
+    }
+    final content = _artifactFromEditorText(_newKind, _newContent.text);
+    await _busyRun(() async {
+      final artifact = await widget.controller.createArtifact(
+        ArtifactCreateParams(title: title, kind: _newKind, content: content),
+      );
+      if (!mounted) return;
+      _newTitle.clear();
+      _newContent.clear();
+      _selectedId = artifact.id;
+      _showCreate = false;
+    });
+  }
+
+  Future<void> _save() async {
+    final selected = _selected;
+    if (selected == null) return;
+    final content = _artifactFromEditorText(selected.kind, _editContent.text);
+    final note = _editNote.text.trim();
+    _status = '已保存 v${selected.currentVersion + 1}';
+    await _busyRun(() async {
+      await widget.controller.updateArtifact(
+        ArtifactUpdateParams(
+          id: selected.id,
+          content: content,
+          note: note.isEmpty ? null : note,
+        ),
+      );
+    });
+  }
+
+  void _selectNewKind(ArtifactKind kind) {
+    setState(() {
+      _newKind = kind;
+      if (_newContent.text.trim().isEmpty) {
+        _newContent.text = _artifactSample(kind);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final selected = _selected;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Expanded(
+          child: ListView(
+            key: const ValueKey('artifact-scroll'),
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Artifacts',
+                      style: AthenaTextStyles.bodyStrong.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  _ActionButton(
+                    key: const ValueKey('artifact-refresh'),
+                    label: '刷新',
+                    onTap: () => unawaited(_refresh()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _ActionButton(
+                  key: const ValueKey('artifact-new-toggle'),
+                  label: _showCreate ? '收起新建' : '新建制品',
+                  primary: !_showCreate,
+                  onTap: () => setState(() {
+                    _showCreate = !_showCreate;
+                    if (_showCreate && _newContent.text.trim().isEmpty) {
+                      _newContent.text = _artifactSample(_newKind);
+                    }
+                  }),
+                ),
+              ),
+              if (_showCreate) ...[
+                const SizedBox(height: AthenaSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.all(AthenaSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: colors.bgSurface,
+                    borderRadius: BorderRadius.circular(AthenaRadius.md),
+                    border: Border.all(
+                      color: colors.borderDefault,
+                      width: AthenaSize.borderWidth,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _panelTextField(
+                        context,
+                        key: const ValueKey('artifact-title'),
+                        controller: _newTitle,
+                        hint: '制品标题',
+                      ),
+                      const SizedBox(height: AthenaSpacing.xs),
+                      Wrap(
+                        spacing: AthenaSpacing.xs,
+                        runSpacing: AthenaSpacing.xs,
+                        children: [
+                          for (final kind in ArtifactKind.values)
+                            _AgentChip(
+                              key: ValueKey('artifact-kind-${kind.wireName}'),
+                              label: _artifactKindLabel(kind),
+                              selected: kind == _newKind,
+                              onTap: () => _selectNewKind(kind),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AthenaSpacing.xs),
+                      _panelTextField(
+                        context,
+                        key: const ValueKey('artifact-content'),
+                        controller: _newContent,
+                        hint: '内容（Markdown / HTML / 幻灯片大纲 / SVG）',
+                        minLines: 4,
+                        maxLines: 10,
+                      ),
+                      const SizedBox(height: AthenaSpacing.sm),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: _ActionButton(
+                          key: const ValueKey('artifact-create'),
+                          label: _busy ? '保存中…' : '创建',
+                          primary: true,
+                          onTap: () => unawaited(_create()),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: AthenaSpacing.md),
+              if (_loading && _artifacts.isEmpty)
+                const _PanelHint(text: '正在读取…')
+              else if (_artifacts.isEmpty)
+                const _PanelHint(text: '还没有 Artifacts')
+              else
+                for (final artifact in _artifacts)
+                  Container(
+                    key: ValueKey('artifact-card-${artifact.id}'),
+                    margin: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+                    padding: const EdgeInsets.all(AthenaSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: artifact.id == _selectedId
+                          ? colors.bgSelected
+                          : colors.bgSurface,
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      border: Border.all(
+                        color: artifact.id == _selectedId
+                            ? colors.accent
+                            : colors.borderDefault,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            key: ValueKey('artifact-select-${artifact.id}'),
+                            onTap: () => unawaited(_selectArtifact(artifact)),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  artifact.title,
+                                  style: AthenaTextStyles.body.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: AthenaSpacing.xs),
+                                Text(
+                                  '${_artifactKindLabel(artifact.kind)} · '
+                                  'v${artifact.currentVersion}'
+                                  '${artifact.published ? ' · 已发布' : ''}',
+                                  style: caption,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        _ActionButton(
+                          key: ValueKey('artifact-delete-${artifact.id}'),
+                          label: '删除',
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _busyRun(
+                                    () => widget.controller.deleteArtifact(
+                                      artifact.id,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+              if (selected != null) ...[
+                const SizedBox(height: AthenaSpacing.md),
+                _buildDetail(context, selected),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDetail(BuildContext context, Artifact artifact) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textPrimary,
+    );
+    final content = artifact.current.content;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          artifact.title,
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        Text(
+          '${_artifactKindLabel(artifact.kind)} · 当前版本 '
+          'v${artifact.currentVersion}',
+          style: AthenaTextStyles.caption.copyWith(color: colors.textSecondary),
+        ),
+        const SizedBox(height: AthenaSpacing.sm),
+        Wrap(
+          spacing: AthenaSpacing.xs,
+          runSpacing: AthenaSpacing.xs,
+          children: [
+            _ActionButton(
+              key: const ValueKey('artifact-export'),
+              label: _artifactExportLabel(artifact.kind),
+              onTap: _busy
+                  ? () {}
+                  : () => unawaited(
+                      _busyRun(() async {
+                        final result = await widget.controller.exportArtifact(
+                          ArtifactExportParams(
+                            id: artifact.id,
+                            format: _artifactExportFormat(artifact.kind),
+                          ),
+                        );
+                        _status = '已导出：${result.path}';
+                      }),
+                    ),
+            ),
+            _ActionButton(
+              key: const ValueKey('artifact-publish'),
+              label: artifact.published ? '重新发布' : '发布',
+              primary: !artifact.published,
+              onTap: _busy
+                  ? () {}
+                  : () => unawaited(
+                      _busyRun(() async {
+                        final result = await widget.controller.publishArtifact(
+                          ArtifactPublishParams(id: artifact.id),
+                        );
+                        _status = '已发布：${result.url}';
+                      }),
+                    ),
+            ),
+            if (artifact.publishedVersion != null)
+              _ActionButton(
+                key: const ValueKey('artifact-unpublish'),
+                label: '取消发布',
+                onTap: _busy
+                    ? () {}
+                    : () => unawaited(
+                        _busyRun(() async {
+                          await widget.controller.unpublishArtifact(
+                            artifact.id,
+                          );
+                          _status = '已取消发布';
+                        }),
+                      ),
+              ),
+          ],
+        ),
+        if (_status != null) ...[
+          const SizedBox(height: AthenaSpacing.xs),
+          Text(
+            _status!,
+            style: AthenaTextStyles.caption.copyWith(color: colors.success),
+          ),
+        ],
+        const SizedBox(height: AthenaSpacing.md),
+        Text(
+          '预览',
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        _buildPreview(context, artifact, content),
+        const SizedBox(height: AthenaSpacing.md),
+        Text(
+          '版本历史',
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        for (final version in artifact.versions.reversed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'v${version.version}'
+                    '${version.version == artifact.currentVersion ? '（当前）' : ''}'
+                    '${version.note == null ? '' : ' · ${version.note}'}',
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+                if (version.version != artifact.currentVersion)
+                  _ActionButton(
+                    key: ValueKey('artifact-revert-${version.version}'),
+                    label: '还原',
+                    onTap: _busy
+                        ? () {}
+                        : () => unawaited(
+                            _busyRun(() async {
+                              await widget.controller.revertArtifact(
+                                ArtifactRevertParams(
+                                  id: artifact.id,
+                                  version: version.version,
+                                ),
+                              );
+                              _status = '已还原到版本 ${version.version}';
+                            }),
+                          ),
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: AthenaSpacing.md),
+        Text(
+          '评论',
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        if (_comments.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+            child: Text(
+              '还没有评论',
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+          )
+        else
+          for (final comment in _comments)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      '[${comment.anchor}] v${comment.version}'
+                      '${comment.resolved ? '（已解决）' : ''}：${comment.text}',
+                      style: caption,
+                    ),
+                  ),
+                  if (!comment.resolved)
+                    _ActionButton(
+                      key: ValueKey('artifact-comment-resolve-${comment.id}'),
+                      label: '解决',
+                      onTap: _busy
+                          ? () {}
+                          : () => unawaited(
+                              _busyRun(
+                                () => widget.controller.resolveArtifactComment(
+                                  ArtifactCommentResolveParams(
+                                    artifactId: artifact.id,
+                                    commentId: comment.id,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                ],
+              ),
+            ),
+        const SizedBox(height: AthenaSpacing.xs),
+        _panelTextField(
+          context,
+          key: const ValueKey('artifact-comment-anchor'),
+          controller: _commentAnchor,
+          hint: '评论锚点（overall / slide-1）',
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        _panelTextField(
+          context,
+          key: const ValueKey('artifact-comment-text'),
+          controller: _commentText,
+          hint: '评论内容',
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        Align(
+          alignment: Alignment.centerRight,
+          child: _ActionButton(
+            key: const ValueKey('artifact-comment-add'),
+            label: '添加评论',
+            onTap: _busy
+                ? () {}
+                : () => unawaited(
+                    _busyRun(() async {
+                      final text = _commentText.text.trim();
+                      if (text.isEmpty) return;
+                      await widget.controller.addArtifactComment(
+                        ArtifactCommentAddParams(
+                          artifactId: artifact.id,
+                          anchor: _commentAnchor.text.trim().isEmpty
+                              ? 'overall'
+                              : _commentAnchor.text.trim(),
+                          text: text,
+                        ),
+                      );
+                      _commentText.clear();
+                    }),
+                  ),
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.md),
+        Text(
+          '编辑内容（保存为新版本）',
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        _panelTextField(
+          context,
+          key: const ValueKey('artifact-edit-content'),
+          controller: _editContent,
+          hint: 'Markdown / HTML / 幻灯片大纲（# 标题、- 要点）/ SVG',
+          minLines: 4,
+          maxLines: 10,
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        _panelTextField(
+          context,
+          key: const ValueKey('artifact-edit-note'),
+          controller: _editNote,
+          hint: '版本说明（可选）',
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        Align(
+          alignment: Alignment.centerRight,
+          child: _ActionButton(
+            key: const ValueKey('artifact-save'),
+            label: _busy ? '保存中…' : '保存新版本',
+            primary: true,
+            onTap: () => unawaited(_save()),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreview(
+    BuildContext context,
+    Artifact artifact,
+    JsonMap content,
+  ) {
+    final colors = context.colors;
+    switch (artifact.kind) {
+      case ArtifactKind.slides:
+        final slides = _artifactSlides(content);
+        return Column(
+          children: [
+            for (var index = 0; index < slides.length; index++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+                child: InkWell(
+                  key: ValueKey('artifact-slide-$index'),
+                  borderRadius: BorderRadius.circular(AthenaRadius.md),
+                  onTap: () {
+                    setState(() {
+                      _selectedSlide = index;
+                      _commentAnchor.text = 'slide-${index + 1}';
+                    });
+                  },
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(AthenaSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: colors.bgRaised,
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      border: Border.all(
+                        color: _selectedSlide == index
+                            ? colors.accent
+                            : colors.borderDefault,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '第 ${index + 1} 页',
+                          style: AthenaTextStyles.caption.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                        const SizedBox(height: AthenaSpacing.xs),
+                        Text(
+                          slides[index].title,
+                          style: AthenaTextStyles.bodyStrong.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        for (final bullet in slides[index].bullets)
+                          Text(
+                            '• $bullet',
+                            style: AthenaTextStyles.caption.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      case ArtifactKind.document:
+        final markdown = content['markdown'];
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AthenaSpacing.sm),
+          decoration: BoxDecoration(
+            color: colors.bgSurface,
+            borderRadius: BorderRadius.circular(AthenaRadius.md),
+            border: Border.all(
+              color: colors.borderDefault,
+              width: AthenaSize.borderWidth,
+            ),
+          ),
+          child: AthenaMarkdown(data: markdown is String ? markdown : ''),
+        );
+      case ArtifactKind.web:
+        final html = content['html'];
+        return _artifactSourcePreview(context, html is String ? html : '');
+      case ArtifactKind.canvas:
+        final svg = content['svg'];
+        return _artifactSourcePreview(context, svg is String ? svg : '');
+    }
+  }
+
+  Widget _artifactSourcePreview(BuildContext context, String source) {
+    final colors = context.colors;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AthenaSpacing.sm),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        borderRadius: BorderRadius.circular(AthenaRadius.md),
+        border: Border.all(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Text(
+        source.isEmpty ? '（空）' : source,
+        maxLines: 12,
+        overflow: TextOverflow.ellipsis,
+        style: AthenaTextStyles.codeSmall.copyWith(color: colors.textPrimary),
       ),
     );
   }
@@ -5049,6 +5949,7 @@ class _ErrorBanner extends StatelessWidget {
 
 class _AgentChip extends StatelessWidget {
   const _AgentChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
