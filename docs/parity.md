@@ -19,7 +19,7 @@
 |---|---|---|---|
 | 多分屏（最多九格） | `src/renderer` | `apps/desktop`、`ui` | 已对齐 |
 | 统一右侧面板 | `src/renderer` | `ui` | 已对齐 |
-| 命令面板与全局搜索 | `src/renderer` | `ui` | 进行中 |
+| 命令面板与全局搜索 | `src/renderer` | `ui` | 已对齐 |
 | 主题与 i18n | `src/renderer/src/styles`、`src/shared/locales` | `ui`、`core` | 未开始 |
 
 ## Git 与终端
@@ -34,10 +34,10 @@
 
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
-| 可视化工作流 | `src/renderer/src/features/workflows` | 待定 | 未开始 |
-| Routines | `src/daemon`、`src/agent-host` | `daemon` | 未开始 |
+| 可视化工作流 | `src/renderer/src/features/workflows` | `daemon`、`apps/desktop` | 已对齐 |
+| Routines | `src/daemon`、`src/agent-host` | `daemon`、`apps/desktop` | 进行中 |
 | Artifacts 预览、批注与导出 | `src/main/artifacts`、`src/renderer/src/viewers` | 待定 | 未开始 |
-| 用量与费用 | `src/shared/account-*` | 待定 | 未开始 |
+| 用量与费用 | `src/shared/account-*` | `core`、`apps/desktop` | 进行中 |
 
 ## 扩展与工具
 

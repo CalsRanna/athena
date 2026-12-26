@@ -25,7 +25,8 @@ enum _PanelTab {
   terminal('终端', '终端'),
   ask('问答', '旁路问答'),
   routines('任务', '定时任务'),
-  workflows('流程', '工作流');
+  workflows('流程', '工作流'),
+  usage('用量', '用量与费用');
 
   const _PanelTab(this.label, this.title);
 
@@ -1631,6 +1632,10 @@ class _RightPanel extends StatelessWidget {
                 key: const ValueKey('workflows'),
                 controller: controller,
               ),
+              _PanelTab.usage => _UsagePanel(
+                key: const ValueKey('usage'),
+                controller: controller,
+              ),
             },
           ),
         ],
@@ -2744,6 +2749,189 @@ class _WorkflowRunCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _UsagePanel extends StatefulWidget {
+  const _UsagePanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_UsagePanel> createState() => _UsagePanelState();
+}
+
+class _UsagePanelState extends State<_UsagePanel> {
+  UsageSummary? _summary;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final summary = await widget.controller.usageSummary();
+      if (!mounted) return;
+      setState(() {
+        _summary = summary;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    final summary = _summary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '用量与费用',
+                      style: AthenaTextStyles.bodyStrong.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  _ActionButton(
+                    key: const ValueKey('usage-refresh'),
+                    label: '刷新',
+                    onTap: () => unawaited(_refresh()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              if (_loading && summary == null)
+                const _PanelHint(text: '正在读取…')
+              else if (summary == null)
+                const _PanelHint(text: '暂无用量数据')
+              else ...[
+                _UsageRow(label: '会话数', value: '${summary.sessionCount}'),
+                _UsageRow(label: '回合数', value: '${summary.turnCount}'),
+                _UsageRow(label: '工具调用', value: '${summary.toolCount}'),
+                _UsageRow(label: '输入 tokens', value: '${summary.inputTokens}'),
+                _UsageRow(label: '输出 tokens', value: '${summary.outputTokens}'),
+                _UsageRow(label: '缓存读取', value: '${summary.cacheReadTokens}'),
+                _UsageRow(label: '缓存写入', value: '${summary.cacheWriteTokens}'),
+                _UsageRow(
+                  label: '费用',
+                  value: summary.costUsd == null
+                      ? '暂无计费数据'
+                      : '\$${summary.costUsd!.toStringAsFixed(4)}',
+                ),
+                if (summary.models.isNotEmpty) ...[
+                  const SizedBox(height: AthenaSpacing.md),
+                  Text(
+                    '按模型',
+                    style: AthenaTextStyles.bodyStrong.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: AthenaSpacing.xs),
+                  for (final model in summary.models)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+                      padding: const EdgeInsets.all(AthenaSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: colors.bgSurface,
+                        borderRadius: BorderRadius.circular(AthenaRadius.md),
+                        border: Border.all(
+                          color: colors.borderDefault,
+                          width: AthenaSize.borderWidth,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            model.model,
+                            style: AthenaTextStyles.codeSmall.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: AthenaSpacing.xs),
+                          Text(
+                            '输入 ${model.inputTokens} · 输出 ${model.outputTokens}',
+                            style: caption,
+                          ),
+                          Text(
+                            '缓存读 ${model.cacheReadTokens} · 写 '
+                            '${model.cacheWriteTokens}',
+                            style: caption,
+                          ),
+                          if (model.costUsd != null)
+                            Text(
+                              '费用 \$${model.costUsd!.toStringAsFixed(4)}',
+                              style: caption,
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UsageRow extends StatelessWidget {
+  const _UsageRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: AthenaTextStyles.bodyStrong.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
         ],
       ),
     );

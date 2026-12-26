@@ -49,6 +49,14 @@ final class FakeToolCompleted extends FakeAgentEvent {
   final String markdown;
 }
 
+/// 回合用量（假数据，便于测试用量面板）。
+final class FakeUsage extends FakeAgentEvent {
+  const FakeUsage({required this.inputTokens, required this.outputTokens});
+
+  final int inputTokens;
+  final int outputTokens;
+}
+
 /// 回合结束。
 final class FakeTurnEnded extends FakeAgentEvent {
   const FakeTurnEnded({this.stopReason = StopReason.endTurn});
@@ -87,6 +95,7 @@ class FakeAgent {
       await _pause();
     }
 
+    yield FakeUsage(inputTokens: prompt.length, outputTokens: reply.length);
     yield const FakeTurnEnded();
   }
 

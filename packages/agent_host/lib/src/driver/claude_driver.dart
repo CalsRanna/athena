@@ -184,6 +184,8 @@ class _ClaudeSession implements AgentSession {
           );
         }
       case 'result':
+        final usage = _parseTurnUsage(record);
+        if (usage != null) _emit(turn, DriverUsage(usage));
         final isError = record['is_error'] == true;
         if (isError) {
           final message = record['result'];
@@ -413,6 +415,54 @@ class _ClaudeSession implements AgentSession {
   void _emit(_ClaudeTurn turn, DriverEvent event) {
     if (turn.closed) return;
     turn.controller.add(event);
+  }
+
+  TurnUsage? _parseTurnUsage(JsonMap record) {
+    final models = <TurnModelUsage>[];
+    double? costUsd;
+    final modelUsage = record['modelUsage'];
+    if (modelUsage is Map) {
+      for (final entry in modelUsage.entries) {
+        final value = entry.value;
+        if (value is! Map) continue;
+        final map = value.cast<String, Object?>();
+        final cost = map['costUSD'];
+        models.add(
+          TurnModelUsage(
+            model: '${entry.key}',
+            input: (map['inputTokens'] as num?)?.toInt() ?? 0,
+            output: (map['outputTokens'] as num?)?.toInt() ?? 0,
+            cacheRead: (map['cacheReadInputTokens'] as num?)?.toInt() ?? 0,
+            cacheWrite: (map['cacheCreationInputTokens'] as num?)?.toInt() ?? 0,
+            costUsd: cost is num ? cost.toDouble() : null,
+          ),
+        );
+        if (cost is num) costUsd = (costUsd ?? 0) + cost.toDouble();
+      }
+    }
+    if (models.isEmpty) {
+      final usage = record['usage'];
+      if (usage is! Map) return null;
+      final map = usage.cast<String, Object?>();
+      final model = record['model'] is String
+          ? record['model'] as String
+          : 'claude';
+      final total = record['total_cost_usd'];
+      models.add(
+        TurnModelUsage(
+          model: model,
+          input: (map['input_tokens'] as num?)?.toInt() ?? 0,
+          output: (map['output_tokens'] as num?)?.toInt() ?? 0,
+          cacheRead: (map['cache_read_input_tokens'] as num?)?.toInt() ?? 0,
+          cacheWrite:
+              (map['cache_creation_input_tokens'] as num?)?.toInt() ?? 0,
+          costUsd: total is num ? total.toDouble() : null,
+        ),
+      );
+    }
+    final total = record['total_cost_usd'];
+    if (total is num) costUsd = total.toDouble();
+    return TurnUsage(models: models, costUsd: costUsd);
   }
 
   void _finishTurn(_ClaudeTurn turn, StopReason stopReason) {

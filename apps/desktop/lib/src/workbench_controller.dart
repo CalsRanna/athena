@@ -516,6 +516,16 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  /// 读取全部会话的用量与费用汇总。
+  Future<UsageSummary> usageSummary() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.usageSummary,
+      const {},
+    );
+    return UsageSummary.fromJson(jsonValueMap(result, r'$.usageSummary'));
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;

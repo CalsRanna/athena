@@ -57,6 +57,21 @@ class _FakeAgentSession implements AgentSession {
           content: [MarkdownToolContent(markdown: markdown)],
         ),
         FakeTextDelta(:final text) => DriverTextDelta(text),
+        FakeUsage(:final inputTokens, :final outputTokens) => DriverUsage(
+          TurnUsage(
+            models: [
+              TurnModelUsage(
+                model: 'fake-model',
+                input: inputTokens,
+                output: outputTokens,
+                cacheRead: 0,
+                cacheWrite: 0,
+                costUsd: 0,
+              ),
+            ],
+            costUsd: 0,
+          ),
+        ),
         FakeTurnEnded(:final stopReason) => DriverTurnEnded(
           stopReason: stopReason,
         ),

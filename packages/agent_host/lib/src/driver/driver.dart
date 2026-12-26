@@ -96,6 +96,13 @@ final class DriverError extends DriverEvent {
   final String message;
 }
 
+/// 回合的用量与费用（Agent 在回合末尾上报）。
+final class DriverUsage extends DriverEvent {
+  const DriverUsage(this.usage);
+
+  final TurnUsage usage;
+}
+
 /// 回合结束。
 final class DriverTurnEnded extends DriverEvent {
   const DriverTurnEnded({this.stopReason = StopReason.endTurn});

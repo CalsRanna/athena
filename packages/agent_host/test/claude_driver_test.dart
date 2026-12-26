@@ -59,6 +59,12 @@ void main() {
         .join();
     expect(text, '你好，Claude 回复：hello');
 
+    final usage = events.whereType<DriverUsage>().single.usage;
+    expect(usage.costUsd, closeTo(0.0123, 0.00001));
+    expect(usage.models.single.model, 'claude-sonnet-4-5');
+    expect(usage.models.single.input, 100);
+    expect(usage.models.single.output, 20);
+
     expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
   });
 

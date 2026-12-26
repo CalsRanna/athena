@@ -328,6 +328,30 @@ void main() {
     );
   });
 
+  test('summarizes usage and cost from completed turns', () async {
+    final events = <HostEvent>[];
+    await _waitForTurnEnd(host.events, () async {
+      await host.createSession(
+        const SessionsCreateParams(
+          agentId: 'fake',
+          projectPath: null,
+          prompt: [TextUserContent(text: 'hello world')],
+        ),
+      );
+    }, events);
+
+    final usage = host.usageSummary();
+    expect(usage.sessionCount, 1);
+    expect(usage.turnCount, 1);
+    expect(usage.toolCount, 1);
+    expect(usage.inputTokens, 'hello world'.length);
+    expect(usage.outputTokens, greaterThan(0));
+    expect(usage.cacheReadTokens, 0);
+    expect(usage.costUsd, 0);
+    expect(usage.models.single.model, 'fake-model');
+    expect(usage.models.single.inputTokens, 'hello world'.length);
+  });
+
   test('attaches a subagent entry to the parent session', () async {
     final parent = await host.createSession(
       const SessionsCreateParams(agentId: 'fake', projectPath: '/tmp/project'),

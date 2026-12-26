@@ -856,6 +856,43 @@ void main() {
     );
   });
 
+  test('reads usage summary from the daemon', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.usageSummary] = (_) => const UsageSummary(
+      sessionCount: 2,
+      turnCount: 3,
+      toolCount: 4,
+      inputTokens: 120,
+      outputTokens: 60,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      costUsd: 0.0123,
+      models: [
+        UsageModelSummary(
+          model: 'fake-model',
+          inputTokens: 120,
+          outputTokens: 60,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          costUsd: 0.0123,
+        ),
+      ],
+    ).toJson();
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final usage = await controller.usageSummary();
+    expect(usage.sessionCount, 2);
+    expect(usage.turnCount, 3);
+    expect(usage.toolCount, 4);
+    expect(usage.inputTokens, 120);
+    expect(usage.outputTokens, 60);
+    expect(usage.costUsd, 0.0123);
+    expect(usage.models.single.model, 'fake-model');
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

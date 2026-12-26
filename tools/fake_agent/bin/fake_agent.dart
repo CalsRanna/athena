@@ -16,6 +16,8 @@ Future<void> main(List<String> args) async {
         stdout.writeln('[tool:done] $id $markdown');
       case FakeTextDelta(:final text):
         stdout.writeln('[text] $text');
+      case FakeUsage(:final inputTokens, :final outputTokens):
+        stdout.writeln('[usage] input=$inputTokens output=$outputTokens');
       case FakeTurnEnded(:final stopReason):
         stdout.writeln('[turn_end] ${stopReason.wireName}');
     }

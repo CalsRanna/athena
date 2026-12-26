@@ -329,6 +329,8 @@ class DaemonServer {
           WorkflowRunParams.fromJson(params).workflowId,
         );
         return run.toJson();
+      case HostMethods.usageSummary:
+        return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:
         final parsed = WorkflowApproveParams.fromJson(params);
         final run = await _workflows.approve(

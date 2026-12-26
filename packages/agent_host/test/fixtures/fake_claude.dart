@@ -134,6 +134,16 @@ Future<void> _runTurn(
       'subtype': 'success',
       'is_error': false,
       'result': 'Claude 回复：$prompt（回答=$answerText）',
+      'total_cost_usd': 0.0123,
+      'modelUsage': {
+        'claude-sonnet-4-5': {
+          'inputTokens': 100,
+          'outputTokens': 20,
+          'cacheReadInputTokens': 5,
+          'cacheCreationInputTokens': 2,
+          'costUSD': 0.0123,
+        },
+      },
     });
     return;
   }
@@ -241,5 +251,15 @@ Future<void> _runTurn(
     'subtype': 'success',
     'is_error': false,
     'result': 'Claude 回复：$prompt$suffix',
+    'total_cost_usd': 0.0123,
+    'modelUsage': {
+      'claude-sonnet-4-5': {
+        'inputTokens': 100,
+        'outputTokens': 20,
+        'cacheReadInputTokens': 5,
+        'cacheCreationInputTokens': 2,
+        'costUSD': 0.0123,
+      },
+    },
   });
 }

@@ -54,6 +54,9 @@ abstract final class HostMethods {
   static const String workflowsRunsList = 'workflows.runs.list';
   static const String workflowsRun = 'workflows.run';
   static const String workflowsApprove = 'workflows.approve';
+
+  // 用量与费用。
+  static const String usageSummary = 'usage.summary';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

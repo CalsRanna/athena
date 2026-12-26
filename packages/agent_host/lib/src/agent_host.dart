@@ -419,6 +419,66 @@ class AgentHost {
     }
   }
 
+  /// 汇总全部会话的回合、工具调用、token 与费用。
+  UsageSummary usageSummary() {
+    var sessionCount = 0;
+    var turnCount = 0;
+    var toolCount = 0;
+    var input = 0;
+    var output = 0;
+    var cacheRead = 0;
+    var cacheWrite = 0;
+    double? cost;
+    final models = <String, _UsageAgg>{};
+    for (final session in _sessions.values) {
+      sessionCount += 1;
+      for (final entry in session.entries) {
+        if (entry is ToolEntry) toolCount += 1;
+        if (entry is! TurnEndEntry) continue;
+        turnCount += 1;
+        final usage = entry.usage;
+        if (usage == null) continue;
+        if (usage.costUsd != null) cost = (cost ?? 0) + usage.costUsd!;
+        for (final model in usage.models) {
+          input += model.input;
+          output += model.output;
+          cacheRead += model.cacheRead;
+          cacheWrite += model.cacheWrite;
+          final agg = models.putIfAbsent(model.model, _UsageAgg.new);
+          agg.input += model.input;
+          agg.output += model.output;
+          agg.cacheRead += model.cacheRead;
+          agg.cacheWrite += model.cacheWrite;
+          if (model.costUsd != null) {
+            agg.cost = (agg.cost ?? 0) + model.costUsd!;
+          }
+        }
+      }
+    }
+    final modelList = [
+      for (final entry in models.entries)
+        UsageModelSummary(
+          model: entry.key,
+          inputTokens: entry.value.input,
+          outputTokens: entry.value.output,
+          cacheReadTokens: entry.value.cacheRead,
+          cacheWriteTokens: entry.value.cacheWrite,
+          costUsd: entry.value.cost,
+        ),
+    ]..sort((a, b) => b.inputTokens.compareTo(a.inputTokens));
+    return UsageSummary(
+      sessionCount: sessionCount,
+      turnCount: turnCount,
+      toolCount: toolCount,
+      inputTokens: input,
+      outputTokens: output,
+      cacheReadTokens: cacheRead,
+      cacheWriteTokens: cacheWrite,
+      costUsd: cost,
+      models: modelList,
+    );
+  }
+
   /// 会话当前工作目录：有 worktree 时用 worktree，否则用项目目录（或临时目录）。
   String _workspaceRoot(_SessionState session) =>
       session.worktree?.path ?? session.projectPath;
@@ -707,6 +767,8 @@ class AgentHost {
       case DriverTextDelta(:final text):
         _finishThought(session, turn);
         _appendAgentText(session, turn, text);
+      case DriverUsage(:final usage):
+        turn.usage = usage;
       case DriverTurnEnded(:final stopReason):
         _completeTurn(session, turn, stopReason);
     }
@@ -1101,6 +1163,7 @@ class AgentHost {
       id: session.nextEntryId(),
       stopReason: reason,
       durationMs: turn.elapsedMs,
+      usage: turn.usage,
     );
     session.entries.add(endEntry);
     session
@@ -1294,6 +1357,7 @@ class _TurnState {
   String? agentEntryId;
   String? planEntryId;
   final Map<String, String> toolEntryIds = {};
+  TurnUsage? usage;
 
   int get elapsedMs => _stopwatch.elapsedMilliseconds;
 }
@@ -1319,4 +1383,12 @@ class _QueuedPrompt {
   /// 发送时已加入线程的用户消息条目。
   final UserEntry entry;
   final List<UserContent> content;
+}
+
+class _UsageAgg {
+  int input = 0;
+  int output = 0;
+  int cacheRead = 0;
+  int cacheWrite = 0;
+  double? cost;
 }
