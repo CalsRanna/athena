@@ -383,4 +383,47 @@ void main() {
     await controller.start();
     expect(controller.selectedAgentId, 'fake');
   });
+
+  test('chooses a project folder for new sessions', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.sessionsCreate] = (_) =>
+        _summary(id: 's1').toJson();
+    connection.handlers[HostMethods.sessionsOpen] = (_) => _snapshot().toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+
+    String? picked = '/repo/project';
+    final controller = WorkbenchController(
+      connection: connection,
+      locateDaemon: () async => _endpoint,
+      pickProject: () async => picked,
+    );
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    await controller.chooseProject();
+    expect(controller.selectedProjectPath, '/repo/project');
+    await controller.createSession();
+    final createRequest = connection.requests.firstWhere(
+      (request) => request.$1 == HostMethods.sessionsCreate,
+    );
+    expect(
+      (createRequest.$2! as Map<String, Object?>)['projectPath'],
+      '/repo/project',
+    );
+
+    // 取消选择时保持原值。
+    picked = null;
+    await controller.chooseProject();
+    expect(controller.selectedProjectPath, '/repo/project');
+
+    controller.clearProject();
+    expect(controller.selectedProjectPath, isNull);
+    await controller.createSession();
+    final latestCreate = connection.requests.lastWhere(
+      (request) => request.$1 == HostMethods.sessionsCreate,
+    );
+    final params = latestCreate.$2! as Map<String, Object?>;
+    expect(params.containsKey('projectPath'), isTrue);
+    expect(params['projectPath'], isNull);
+  });
 }

@@ -219,6 +219,56 @@ class _Sidebar extends StatelessWidget {
               ),
             ),
           ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AthenaSpacing.md,
+              AthenaSpacing.md,
+              AthenaSpacing.md,
+              AthenaSpacing.xs,
+            ),
+            child: Text(
+              '工作目录',
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  controller.selectedProjectPath ?? '临时目录（未选择项目）',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: controller.selectedProjectPath == null
+                        ? colors.textTertiary
+                        : colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AthenaSpacing.xs),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ActionButton(
+                        label: '选择文件夹',
+                        onTap: () => unawaited(controller.chooseProject()),
+                      ),
+                    ),
+                    if (controller.selectedProjectPath != null) ...[
+                      const SizedBox(width: AthenaSpacing.xs),
+                      _ActionButton(
+                        label: '清除',
+                        onTap: controller.clearProject,
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: AthenaSpacing.md),
           Expanded(
             child: controller.sessions.isEmpty
@@ -353,13 +403,30 @@ class _MainPane extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AthenaTextStyles.title.copyWith(
-                    color: colors.textPrimary,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AthenaTextStyles.title.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    if (snapshot != null) ...[
+                      const SizedBox(height: AthenaSpacing.xs),
+                      Text(
+                        snapshot.session.projectPath,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AthenaTextStyles.caption.copyWith(
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (snapshot != null) ...[

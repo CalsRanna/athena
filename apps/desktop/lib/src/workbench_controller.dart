@@ -4,10 +4,16 @@ import 'package:athena_core/athena_core.dart';
 import 'package:athena_desktop/src/daemon_client.dart';
 import 'package:athena_desktop/src/daemon_locator.dart';
 import 'package:athena_desktop/src/patch_apply.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 
 /// 找到本地 daemon 端点的方式（测试可替换）。
 typedef DaemonEndpointLocator = Future<DaemonEndpoint> Function();
+
+/// 选择项目文件夹的方式（测试可替换）。
+typedef ProjectPicker = Future<String?> Function();
+
+Future<String?> _defaultProjectPicker() => getDirectoryPath();
 
 enum WorkbenchConnectionState { connecting, connected, error }
 
@@ -16,11 +22,14 @@ class WorkbenchController extends ChangeNotifier {
   WorkbenchController({
     DaemonConnection? connection,
     DaemonEndpointLocator? locateDaemon,
+    ProjectPicker? pickProject,
   }) : _connection = connection ?? DaemonClient(),
-       _locateDaemon = locateDaemon ?? DaemonLocator.ensureRunning;
+       _locateDaemon = locateDaemon ?? DaemonLocator.ensureRunning,
+       _pickProject = pickProject ?? _defaultProjectPicker;
 
   final DaemonConnection _connection;
   final DaemonEndpointLocator _locateDaemon;
+  final ProjectPicker _pickProject;
   StreamSubscription<HostEvent>? _eventSubscription;
   StreamSubscription<void>? _closedSubscription;
 
@@ -30,6 +39,7 @@ class WorkbenchController extends ChangeNotifier {
   String? actionError;
   List<AgentInfo> agents = const [];
   String selectedAgentId = '';
+  String? selectedProjectPath;
   List<SessionSummary> sessions = const [];
   String? selectedSessionId;
   SessionSnapshot? snapshot;
@@ -111,6 +121,26 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  /// 选择新会话使用的工作目录（用户取消则保持原值）。
+  Future<void> chooseProject() async {
+    try {
+      final path = await _pickProject();
+      if (path == null || path.trim().isEmpty) return;
+      selectedProjectPath = path;
+      notifyListeners();
+    } on Object catch (error) {
+      actionError = formatPortErrorMessage(error);
+      notifyListeners();
+    }
+  }
+
+  /// 清除已选项目，之后的新会话使用临时目录。
+  void clearProject() {
+    if (selectedProjectPath == null) return;
+    selectedProjectPath = null;
+    notifyListeners();
+  }
+
   /// 选择新会话使用的 Agent。
   void selectAgent(String agentId) {
     if (agentId == selectedAgentId) return;
@@ -140,7 +170,7 @@ class WorkbenchController extends ChangeNotifier {
         HostMethods.sessionsCreate,
         SessionsCreateParams(
           agentId: _sessionAgentId,
-          projectPath: null,
+          projectPath: selectedProjectPath,
         ).toJson(),
       );
       final summary = SessionSummary.fromJson(
@@ -200,7 +230,7 @@ class WorkbenchController extends ChangeNotifier {
           HostMethods.sessionsCreate,
           SessionsCreateParams(
             agentId: _sessionAgentId,
-            projectPath: null,
+            projectPath: selectedProjectPath,
             prompt: [TextUserContent(text: trimmed)],
           ).toJson(),
         );

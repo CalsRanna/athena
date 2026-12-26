@@ -11,7 +11,7 @@ token 的数值与命名对齐 Kettu `src/renderer/src/styles/tokens.css` 与
 
 | 类别 | 入口 | 说明 |
 |---|---|---|
-| 颜色（随主题） | `AthenaColors.light` / `AthenaColors.dark` | 语义色板：背景、边框、文本、强调与状态、Diff；通过 `context.colors` 读取 |
+| 颜色（随主题） | `AthenaColors.light` / `AthenaColors.dark` | 语义色板：背景、边框、文本、语法高亮、强调与状态、Diff；通过 `context.colors` 读取 |
 | 间距 | `AthenaSpacing` | 4px 栅格：`none`、`xs`(4) 到 `xxxl`(32) |
 | 圆角 | `AthenaRadius` | `none`、`xs`(2) 到 `xxl`(12)、`dialog`(16)、`pill` |
 | 尺寸 | `AthenaSize` | 控件高度 `controlSm/Md/Lg`、图标 `iconSm/Md/Lg/Xl`、描边宽度 |

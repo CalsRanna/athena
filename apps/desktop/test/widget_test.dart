@@ -69,6 +69,8 @@ void main() {
     expect(find.text('发送'), findsOneWidget);
     expect(find.text('新建会话'), findsOneWidget);
     expect(find.text('Fake Agent'), findsOneWidget);
+    expect(find.text('选择文件夹'), findsOneWidget);
+    expect(find.text('临时目录（未选择项目）'), findsOneWidget);
   });
 
   testWidgets('workbench shows connection errors with retry', (tester) async {

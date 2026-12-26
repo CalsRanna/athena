@@ -85,7 +85,8 @@ daemon 默认监听 `127.0.0.1:4567`，启动后把地址与随机 token 写入
 
 M0 完成；M1 进行中，已接入真实 Agent 驱动：
 
-- 桌面端连接本地 daemon，左侧会话列表 + 右侧对话区，可新建会话、选择 Agent、发送消息、停止回合；
+- 桌面端连接本地 daemon，左侧会话列表 + 右侧对话区，可新建会话、选择 Agent、选择项目文件夹、发送消息、停止回合；
+- 对话消息与思考过程用 Markdown 渲染（标题、列表、表格、引用、链接），代码块按语言语法高亮；长会话列表虚拟化，只有停留在底部时才自动跟随新内容；
 - daemon 经 WebSocket 提供 `agents.list` 与 `sessions.list / create / open / snapshot / watch /
   unwatch / prompt / cancel`，推送 `session.summary / session.patches / session.removed` 事件；
 - 可选 Agent（侧栏「新会话 Agent」切换，`agents.list` 检测本机是否安装）：
@@ -98,5 +99,5 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
-M1 后续仍待完成：Markdown/代码高亮渲染、审批卡片与结构化提问、diff 审查、项目/工作区选择等，
+M1 后续仍待完成：审批卡片（Diff + 风险命令 + 一键放行）与结构化提问卡片、diff 审查等，
 见 [docs/ROADMAP.md](docs/ROADMAP.md)。
