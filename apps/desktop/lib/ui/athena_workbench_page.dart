@@ -379,7 +379,11 @@ class _SessionRow extends StatelessWidget {
               ),
               const SizedBox(height: AthenaSpacing.xs),
               Text(
-                sessionStatusLabel(summary.status),
+                summary.worktree == null
+                    ? sessionStatusLabel(summary.status)
+                    : '${sessionStatusLabel(summary.status)} · ${summary.worktree!.branch}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: AthenaTextStyles.caption.copyWith(
                   color: _sessionStatusColor(context, summary.status),
                 ),
@@ -416,6 +420,16 @@ class _MainPane extends StatelessWidget {
     final colors = context.colors;
     final snapshot = controller.snapshot;
     final title = snapshot?.session.title ?? '未选择会话';
+    SessionSummary? currentSummary;
+    if (snapshot != null) {
+      for (final summary in controller.sessions) {
+        if (summary.id == snapshot.session.id) {
+          currentSummary = summary;
+          break;
+        }
+      }
+    }
+    final worktree = currentSummary?.worktree;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -453,7 +467,9 @@ class _MainPane extends StatelessWidget {
                         if (snapshot != null) ...[
                           const SizedBox(height: AthenaSpacing.xs),
                           Text(
-                            snapshot.session.projectPath,
+                            worktree == null
+                                ? snapshot.session.projectPath
+                                : '${snapshot.session.projectPath} · ${worktree.branch}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AthenaTextStyles.caption.copyWith(

@@ -99,8 +99,9 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
 - **审批卡片**：Agent 请求执行命令 / 修改文件时在对话中显示授权卡（Diff 增删着色、高风险命令标记、允许/拒绝一键作答），支持 Claude Code、Codex 与 ACP Agent；
 - **结构化提问卡片**：Claude `AskUserQuestion` 与 Codex `requestUserInput` 的提问以单选/多选/补充文字卡片呈现并提交回答；
 - **Diff 审查面板**：顶栏按钮打开右侧面板，聚合当前会话里所有文件改动（含 Codex unified diff 与 ACP Diff），按行着色；
+- **Git worktree 隔离**：选择 Git 项目作为工作目录时，新会话自动在 `~/.athena/worktrees/` 下创建独立 worktree 与 `athena/<session>-<suffix>` 分支运行 Agent，侧栏与标题栏显示分支，原仓库当前分支不受影响；
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
-M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查），
-下一步进入 M2 多 Agent 并行，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查）。
+M2 进行中：已完成 Git worktree 隔离，继续做多分屏与并行会话，见 [docs/ROADMAP.md](docs/ROADMAP.md)。

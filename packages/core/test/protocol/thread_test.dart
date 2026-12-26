@@ -495,6 +495,24 @@ void main() {
       );
     });
 
+    test('SessionSummary round-trips worktree info', () {
+      final fixture = _summaryFixture()
+        ..['worktree'] = {
+          'path': '/home/wt/s1',
+          'branch': 'athena/s1',
+          'base': 'main',
+          'baseOid': 'abc123',
+          'state': 'ready',
+        };
+      final summary = SessionSummary.fromJson(fixture);
+      expect(summary.worktree?.branch, 'athena/s1');
+      expect(summary.worktree?.path, '/home/wt/s1');
+      expect(
+        SessionSummary.fromJson(_wire(summary.toJson())).toJson(),
+        summary.toJson(),
+      );
+    });
+
     test('HostEvent round-trips the ported events', () {
       final summary = SessionSummary.fromJson(_summaryFixture());
       final events = <HostEvent>[

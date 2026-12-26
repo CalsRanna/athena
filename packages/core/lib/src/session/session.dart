@@ -89,6 +89,7 @@ class SessionSummary {
     required this.archivedAt,
     required this.acpSessionId,
     required this.model,
+    this.worktree,
   });
 
   factory SessionSummary.fromJson(JsonMap json) => SessionSummary(
@@ -112,6 +113,9 @@ class SessionSummary {
     archivedAt: jsonIntOrNull(json, 'archivedAt'),
     acpSessionId: jsonStringOrNull(json, 'acpSessionId'),
     model: jsonStringOrNull(json, 'model'),
+    worktree: json['worktree'] == null
+        ? null
+        : SessionWorktree.fromJson(jsonMap(json, 'worktree')),
   );
 
   final String id;
@@ -137,6 +141,9 @@ class SessionSummary {
   final String? acpSessionId;
   final String? model;
 
+  /// 会话使用的 Git worktree；在项目目录中直接工作时为 null。
+  final SessionWorktree? worktree;
+
   JsonMap toJson() => {
     'id': id,
     'agentId': agentId,
@@ -158,6 +165,7 @@ class SessionSummary {
     'archivedAt': archivedAt,
     'acpSessionId': acpSessionId,
     'model': model,
+    ...withOptional({}, 'worktree', worktree?.toJson()),
   };
 }
 
@@ -338,5 +346,40 @@ class PageWindow {
     'entries': entries.map((entry) => entry.toJson()).toList(),
     'older': older,
     'newer': newer,
+  };
+}
+
+/// 会话的 Git worktree 信息（移植自 Kettu `src/shared/git.ts` 的 `SessionWorktree` 子集）。
+class SessionWorktree {
+  const SessionWorktree({
+    required this.path,
+    required this.branch,
+    required this.base,
+    required this.baseOid,
+    this.state = 'ready',
+  });
+
+  factory SessionWorktree.fromJson(JsonMap json) => SessionWorktree(
+    path: jsonString(json, 'path'),
+    branch: jsonString(json, 'branch'),
+    base: jsonString(json, 'base'),
+    baseOid: jsonString(json, 'baseOid'),
+    state: jsonStringOrNull(json, 'state') ?? 'ready',
+  );
+
+  final String path;
+  final String branch;
+
+  /// 创建时切出的引用名与提交 id。
+  final String base;
+  final String baseOid;
+  final String state;
+
+  JsonMap toJson() => {
+    'path': path,
+    'branch': branch,
+    'base': base,
+    'baseOid': baseOid,
+    'state': state,
   };
 }

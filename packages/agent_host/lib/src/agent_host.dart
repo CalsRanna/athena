@@ -5,6 +5,7 @@ import 'package:athena_core/athena_core.dart';
 
 import 'driver/driver.dart';
 import 'driver/drivers.dart';
+import 'worktree.dart';
 
 export 'driver/driver.dart';
 export 'driver/drivers.dart';
@@ -26,15 +27,20 @@ class HostException implements Exception {
 ///
 /// 每个会话绑定一个 [AgentDriver]；驱动把流式事件交给 host，host 映射成线程条目与补丁。
 class AgentHost {
-  AgentHost({Map<String, AgentDriver>? drivers, int Function()? now})
-    : _drivers = {
-        for (final driver in defaultDrivers()) driver.id: driver,
-        ...?drivers,
-      },
-      _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
+  AgentHost({
+    Map<String, AgentDriver>? drivers,
+    int Function()? now,
+    WorktreeManager? worktreeManager,
+  }) : _drivers = {
+         for (final driver in defaultDrivers()) driver.id: driver,
+         ...?drivers,
+       },
+       _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
+       _worktrees = worktreeManager ?? WorktreeManager();
 
   final Map<String, AgentDriver> _drivers;
   final int Function() _now;
+  final WorktreeManager _worktrees;
   final String _epoch =
       'epoch-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
   final StreamController<HostEvent> _events =
@@ -80,11 +86,20 @@ class AgentHost {
     }
     final id = 's${++_nextSessionNumber}';
     final now = _now();
+    final projectPath = params.projectPath ?? _scratchPath(id);
+    SessionWorktree? worktree;
+    if (params.projectPath != null) {
+      worktree = await _worktrees.createForSession(
+        projectPath: params.projectPath!,
+        sessionId: id,
+      );
+    }
     final session = _SessionState(
       id: id,
       agentId: params.agentId,
-      projectPath: params.projectPath ?? _scratchPath(id),
+      projectPath: projectPath,
       scratch: params.projectPath == null,
+      worktree: worktree,
       title: params.title,
       status: SessionStatus.starting,
       attention: SessionAttention.none,
@@ -98,7 +113,9 @@ class AgentHost {
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
 
     try {
-      final driverSession = await driver.start(cwd: session.projectPath);
+      final driverSession = await driver.start(
+        cwd: worktree?.path ?? projectPath,
+      );
       session
         ..driverSession = driverSession
         ..agentSessionId = driverSession.agentSessionId
@@ -889,6 +906,7 @@ class AgentHost {
     acpSessionId:
         session.driverSession?.agentSessionId ?? session.agentSessionId,
     model: null,
+    worktree: session.worktree,
   );
 
   SessionView _viewOf(_SessionState session) => SessionView(
@@ -933,6 +951,7 @@ class _SessionState {
     required this.agentId,
     required this.projectPath,
     required this.scratch,
+    this.worktree,
     required this.title,
     required this.status,
     required this.attention,
@@ -947,6 +966,7 @@ class _SessionState {
   final String agentId;
   final String projectPath;
   final bool scratch;
+  final SessionWorktree? worktree;
   String? title;
   SessionStatus status;
   SessionAttention attention;
