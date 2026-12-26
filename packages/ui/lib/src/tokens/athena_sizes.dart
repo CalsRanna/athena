@@ -11,6 +11,9 @@ abstract final class AthenaSize {
   static const double iconLg = 20;
   static const double iconXl = 24;
 
+  /// 会话侧栏宽度。
+  static const double sidebarWidth = 240;
+
   /// 描边宽度（`--border-width*`）。
   static const double borderWidth = 1;
   static const double borderWidthStrong = 1.5;

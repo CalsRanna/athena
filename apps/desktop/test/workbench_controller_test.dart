@@ -1,0 +1,332 @@
+import 'dart:async';
+
+import 'package:athena_core/athena_core.dart';
+import 'package:athena_desktop/src/daemon_client.dart';
+import 'package:athena_desktop/src/workbench_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeConnection implements DaemonConnection {
+  final _events = StreamController<HostEvent>.broadcast();
+  final _closed = StreamController<void>.broadcast();
+  final List<(String, Object?)> requests = [];
+  final Map<String, Object? Function(Object? params)> handlers = {};
+  bool connected = false;
+  DaemonEndpoint? endpoint;
+
+  @override
+  Stream<HostEvent> get events => _events.stream;
+
+  @override
+  Stream<void> get onClosed => _closed.stream;
+
+  @override
+  bool get isConnected => connected;
+
+  @override
+  Future<void> connect(DaemonEndpoint endpoint) async {
+    this.endpoint = endpoint;
+    connected = true;
+  }
+
+  @override
+  Future<Object?> request(String method, Object? params) async {
+    requests.add((method, params));
+    final handler = handlers[method];
+    if (handler == null) throw StateError('Unhandled method: $method');
+    return handler(params);
+  }
+
+  @override
+  Future<void> close() async {
+    connected = false;
+  }
+
+  void emit(HostEvent event) => _events.add(event);
+
+  void emitClosed() => _closed.add(null);
+
+  Future<void> dispose() async {
+    await _events.close();
+    await _closed.close();
+  }
+}
+
+const _endpoint = DaemonEndpoint(
+  host: '127.0.0.1',
+  port: 4567,
+  token: 'token',
+  pid: 1,
+);
+
+SessionSummary _summary({
+  String id = 's1',
+  String? title,
+  SessionStatus status = SessionStatus.ready,
+}) => SessionSummary(
+  id: id,
+  agentId: 'fake',
+  projectPath: '/tmp/project',
+  scratch: false,
+  title: title,
+  status: status,
+  attention: SessionAttention.none,
+  permissionCount: 0,
+  createdAt: 1,
+  updatedAt: 1,
+  parentId: null,
+  origin: SessionOrigin.user,
+  description: null,
+  missing: false,
+  branch: null,
+  pinnedAt: null,
+  archivedAt: null,
+  acpSessionId: null,
+  model: null,
+);
+
+SessionSnapshot _snapshot({
+  String id = 's1',
+  String? title,
+  SessionStatus status = SessionStatus.ready,
+  List<ThreadEntry> entries = const [],
+  int seq = 0,
+}) => SessionSnapshot(
+  session: SessionView(
+    id: id,
+    agentId: 'fake',
+    projectPath: '/tmp/project',
+    acpSessionId: null,
+    status: status,
+    title: title,
+    error: null,
+    turnStartedAt: null,
+    turnStartUsed: null,
+    createdAt: 1,
+    updatedAt: 1,
+    parentId: null,
+    origin: SessionOrigin.user,
+    queuePaused: false,
+  ),
+  entries: entries,
+  seq: seq,
+  epoch: 'epoch-1',
+  older: null,
+  plan: null,
+);
+
+void main() {
+  late _FakeConnection connection;
+
+  setUp(() {
+    connection = _FakeConnection();
+  });
+
+  tearDown(() => connection.dispose());
+
+  WorkbenchController createController() => WorkbenchController(
+    connection: connection,
+    locateDaemon: () async => _endpoint,
+  );
+
+  test('connects, lists sessions and selects the latest one', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => [
+      _summary(id: 's1', title: 'first').toJson(),
+      _summary(id: 's2', title: 'second').toJson(),
+    ];
+    connection.handlers[HostMethods.sessionsOpen] = (params) =>
+        _snapshot(id: (params! as Map)['sessionId'] as String).toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect(connection.endpoint?.port, 4567);
+    expect(controller.connectionState, WorkbenchConnectionState.connected);
+    expect(controller.sessions, hasLength(2));
+    expect(controller.selectedSessionId, 's2');
+    expect(controller.snapshot?.session.id, 's2');
+  });
+
+  test('reports locator errors and can retry', () async {
+    var attempts = 0;
+    final controller = WorkbenchController(
+      connection: connection,
+      locateDaemon: () async {
+        attempts += 1;
+        if (attempts == 1) throw StateError('daemon missing');
+        return _endpoint;
+      },
+    );
+    addTearDown(controller.dispose);
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+
+    await controller.start();
+    expect(controller.connectionState, WorkbenchConnectionState.error);
+    expect(controller.connectionError, contains('daemon missing'));
+
+    await controller.retry();
+    expect(controller.connectionState, WorkbenchConnectionState.connected);
+  });
+
+  test('creates a session and sends prompts to it', () async {
+    var created = 0;
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.sessionsCreate] = (_) {
+      created += 1;
+      return _summary(id: 's$created').toJson();
+    };
+    connection.handlers[HostMethods.sessionsOpen] = (params) =>
+        _snapshot(id: (params! as Map)['sessionId'] as String).toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+    connection.handlers[HostMethods.sessionsUnwatch] = (_) => null;
+    connection.handlers[HostMethods.sessionsPrompt] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(controller.snapshot, isNull);
+
+    await controller.createSession();
+    expect(controller.selectedSessionId, 's1');
+    expect(controller.snapshot?.session.id, 's1');
+
+    await controller.sendPrompt('hello');
+    final promptRequest = connection.requests.last;
+    expect(promptRequest.$1, HostMethods.sessionsPrompt);
+    final params = promptRequest.$2! as Map<String, Object?>;
+    expect(params['sessionId'], 's1');
+    expect((params['content']! as List).single, {
+      'type': 'text',
+      'text': 'hello',
+    });
+  });
+
+  test('first prompt without a session creates one with the prompt', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.sessionsCreate] = (_) =>
+        _summary(id: 's1').toJson();
+    connection.handlers[HostMethods.sessionsOpen] = (_) => _snapshot().toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    await controller.sendPrompt('hello');
+
+    final createRequest = connection.requests.firstWhere(
+      (request) => request.$1 == HostMethods.sessionsCreate,
+    );
+    final params = createRequest.$2! as Map<String, Object?>;
+    expect(params['prompt'], [
+      {'type': 'text', 'text': 'hello'},
+    ]);
+    expect(controller.selectedSessionId, 's1');
+  });
+
+  test('applies patches and summary events to the snapshot', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => [
+      _summary(id: 's1').toJson(),
+    ];
+    var openCalls = 0;
+    connection.handlers[HostMethods.sessionsOpen] = (_) {
+      openCalls += 1;
+      return _snapshot(seq: openCalls == 1 ? 0 : 3).toJson();
+    };
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+    connection.handlers[HostMethods.sessionsUnwatch] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(openCalls, 1);
+
+    connection.emit(
+      const SessionPatchesEvent(
+        batch: PatchBatch(
+          sessionId: 's1',
+          seq: 1,
+          patches: [
+            EntryAddPatch(
+              entry: UserEntry(
+                id: 'e1',
+                content: [TextUserContent(text: 'hi')],
+              ),
+            ),
+            SessionUpdatePatch(changes: {'status': 'running', 'title': 'hi'}),
+          ],
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.snapshot?.entries.single, isA<UserEntry>());
+    expect(controller.snapshot?.session.status, SessionStatus.running);
+    expect(controller.isTurnRunning, isTrue);
+
+    connection.emit(
+      SessionSummaryEvent(
+        summary: _summary(status: SessionStatus.running, title: 'hi'),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.sessions.single.status, SessionStatus.running);
+    expect(controller.sessions.single.title, 'hi');
+
+    // seq 跳号触发重新拉取快照。
+    connection.emit(
+      const SessionPatchesEvent(
+        batch: PatchBatch(sessionId: 's1', seq: 3, patches: []),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(openCalls, 2);
+
+    connection.emit(const SessionRemovedEvent(sessionId: 's1'));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.sessions, isEmpty);
+    expect(controller.selectedSessionId, isNull);
+    expect(controller.snapshot, isNull);
+  });
+
+  test('surfaces request errors and connection loss', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.sessionsCreate] = (_) =>
+        _summary(id: 's1').toJson();
+    connection.handlers[HostMethods.sessionsOpen] = (_) => _snapshot().toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+    connection.handlers[HostMethods.sessionsPrompt] = (_) {
+      throw PortRequestError(
+        code: PortErrorCode.busy.wireName,
+        message: 'A turn is already running',
+      );
+    };
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    await controller.createSession();
+
+    await controller.sendPrompt('hello');
+    expect(controller.actionError, 'A turn is already running');
+
+    connection.emitClosed();
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.connectionState, WorkbenchConnectionState.error);
+    expect(controller.connectionError, '与 daemon 的连接已断开');
+  });
+
+  test('cancels the running turn', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => [
+      _summary(id: 's1').toJson(),
+    ];
+    connection.handlers[HostMethods.sessionsOpen] = (_) => _snapshot().toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+    connection.handlers[HostMethods.sessionsCancel] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    await controller.cancelTurn();
+    expect(connection.requests.last.$1, HostMethods.sessionsCancel);
+  });
+}

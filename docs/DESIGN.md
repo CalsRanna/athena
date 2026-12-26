@@ -74,7 +74,7 @@ AnimatedContainer(
 | `athena_no_raw_motion` | `Duration(...)`、`Cubic(...)`、`Curves.*` | `AthenaMotion.<token>` |
 | `athena_no_raw_text_style` | `TextStyle(...)` 构造 | `AthenaTextStyles.<token>.copyWith(...)` |
 
-- 规则只作用于 UI 包：`packages/ui`、`packages/native`、`apps/`；`packages/ui/lib/src/tokens/` 下的 token 定义文件自动豁免。
+- 规则只作用于 UI 代码：`packages/ui`、`packages/native` 以及 `apps/<app>/lib/ui/`；`packages/ui/lib/src/tokens/` 下的 token 定义文件自动豁免。
 - 确有需要临时绕过时在对应行写 `// ignore: athena_no_raw_color`。
 - 规则测试位于 `tools/athena_lints/test/`，运行：`cd tools/athena_lints && dart test`。
 
