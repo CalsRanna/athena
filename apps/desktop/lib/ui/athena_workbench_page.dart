@@ -6,6 +6,7 @@ import 'package:athena_desktop/src/workbench_controller.dart';
 import 'package:athena_ui/athena_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr/qr.dart';
 
 /// 回答权限请求的回调：传入请求 id 与选项 id。
 typedef PermissionResponder = void Function(String requestId, String optionId);
@@ -29,7 +30,8 @@ enum _PanelTab {
   usage('用量', '用量与费用'),
   artifacts('制品', 'Artifacts'),
   extensions('扩展', '扩展'),
-  tools('工具', '内置工具');
+  tools('工具', '内置工具'),
+  remote('远程', '远程访问');
 
   const _PanelTab(this.label, this.title);
 
@@ -1649,6 +1651,10 @@ class _RightPanel extends StatelessWidget {
               ),
               _PanelTab.tools => _ToolsPanel(
                 key: const ValueKey('tools'),
+                controller: controller,
+              ),
+              _PanelTab.remote => _RemotePanel(
+                key: const ValueKey('remote'),
                 controller: controller,
               ),
             },
@@ -4964,6 +4970,307 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                     color: colors.success,
                   ),
                 ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QrPainter extends CustomPainter {
+  const _QrPainter({
+    required this.image,
+    required this.foreground,
+    required this.background,
+  });
+
+  final QrImage image;
+  final Color foreground;
+  final Color background;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const quiet = 4;
+    final count = image.moduleCount + quiet * 2;
+    final cell = size.shortestSide / count;
+    canvas.drawRect(Offset.zero & size, Paint()..color = background);
+    final paint = Paint()
+      ..color = foreground
+      ..style = PaintingStyle.fill;
+    for (var row = 0; row < image.moduleCount; row++) {
+      for (var column = 0; column < image.moduleCount; column++) {
+        if (!image.isDark(row, column)) continue;
+        canvas.drawRect(
+          Rect.fromLTWH(
+            (quiet + column) * cell,
+            (quiet + row) * cell,
+            cell,
+            cell,
+          ),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _QrPainter oldDelegate) =>
+      oldDelegate.image != image ||
+      oldDelegate.foreground != foreground ||
+      oldDelegate.background != background;
+}
+
+class _RemotePanel extends StatefulWidget {
+  const _RemotePanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_RemotePanel> createState() => _RemotePanelState();
+}
+
+class _RemotePanelState extends State<_RemotePanel> {
+  RemoteStatus? _status;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final status = await widget.controller.remoteStatus();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      final status = await widget.controller.remoteStatus();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _busy = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _createPairing() async {
+    _message = null;
+    await _run(() async {
+      await widget.controller.createRemotePairing();
+      _message = '已生成配对二维码，请用手机扫码';
+    });
+  }
+
+  Future<void> _cancelPairing() async {
+    _message = null;
+    await _run(() async {
+      await widget.controller.cancelRemotePairing();
+      _message = '已取消配对';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    final status = _status;
+    final pairing = status?.pairing;
+    final qrImage = pairing == null
+        ? null
+        : QrImage(
+            QrCode.fromData(
+              data: pairing.url,
+              errorCorrectLevel: QrErrorCorrectLevel.M,
+            ),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Expanded(
+          child: ListView(
+            key: const ValueKey('remote-scroll'),
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '远程访问',
+                      style: AthenaTextStyles.bodyStrong.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  _ActionButton(
+                    key: const ValueKey('remote-refresh'),
+                    label: '刷新',
+                    onTap: () => unawaited(_refresh()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              if (_loading && status == null)
+                const _PanelHint(text: '正在读取…')
+              else if (status != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(AthenaSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.bgSurface,
+                    borderRadius: BorderRadius.circular(AthenaRadius.md),
+                    border: Border.all(
+                      color: colors.borderDefault,
+                      width: AthenaSize.borderWidth,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        status.running ? 'LAN 远程服务已启动' : 'LAN 远程服务未启动',
+                        style: AthenaTextStyles.bodyStrong.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: AthenaSpacing.xs),
+                      if (status.url != null)
+                        Text('地址：${status.url}', style: caption),
+                      Text('已配对连接：${status.pairedConnections}', style: caption),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AthenaSpacing.sm),
+                if (_message != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+                    child: Text(
+                      _message!,
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: colors.success,
+                      ),
+                    ),
+                  ),
+                if (pairing == null) ...[
+                  Text(
+                    '生成二维码后，用手机扫码打开远程审批页面；配对二维码 5 分钟内有效且只能使用一次。',
+                    style: caption,
+                  ),
+                  const SizedBox(height: AthenaSpacing.sm),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _ActionButton(
+                      key: const ValueKey('remote-create-pairing'),
+                      label: _busy ? '生成中…' : '生成配对二维码',
+                      primary: true,
+                      onTap: () => unawaited(_createPairing()),
+                    ),
+                  ),
+                ] else ...[
+                  Container(
+                    padding: const EdgeInsets.all(AthenaSpacing.md),
+                    decoration: BoxDecoration(
+                      color: colors.bgSurface,
+                      borderRadius: BorderRadius.circular(AthenaRadius.lg),
+                      border: Border.all(
+                        color: colors.borderDefault,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '用手机扫码连接',
+                          style: AthenaTextStyles.bodyStrong.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: AthenaSpacing.xs),
+                        Text('二维码包含一次性配对密钥，请勿分享给他人。', style: caption),
+                        const SizedBox(height: AthenaSpacing.md),
+                        Center(
+                          child: SizedBox(
+                            width: AthenaSpacing.xxxl * 7,
+                            height: AthenaSpacing.xxxl * 7,
+                            child: CustomPaint(
+                              key: const ValueKey('remote-qr'),
+                              painter: _QrPainter(
+                                image: qrImage!,
+                                foreground: colors.textPrimary,
+                                background: colors.bgSurface,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AthenaSpacing.md),
+                        Text(
+                          '确认码：${pairing.code}',
+                          style: AthenaTextStyles.title.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: AthenaSpacing.xs),
+                        Text(
+                          '配对地址：${pairing.url}',
+                          style: AthenaTextStyles.codeSmall.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                        Text(
+                          '过期时间：${_formatDateTime(pairing.expiresAt)}',
+                          style: caption,
+                        ),
+                        const SizedBox(height: AthenaSpacing.sm),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: _ActionButton(
+                            key: const ValueKey('remote-cancel-pairing'),
+                            label: '取消配对',
+                            onTap: () => unawaited(_cancelPairing()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ],
           ),

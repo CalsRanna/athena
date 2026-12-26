@@ -868,6 +868,34 @@ class WorkbenchController extends ChangeNotifier {
     );
   }
 
+  /// 读取远程访问状态。
+  Future<RemoteStatus> remoteStatus() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.remoteStatus,
+      const {},
+    );
+    return RemoteStatus.fromJson(jsonValueMap(result, r'$.remoteStatus'));
+  }
+
+  /// 生成 LAN 配对二维码邀请。
+  Future<RemotePairingOffer> createRemotePairing() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.remoteCreatePairing,
+      const {},
+    );
+    return RemotePairingOffer.fromJson(
+      jsonValueMap(result, r'$.remoteCreatePairing'),
+    );
+  }
+
+  /// 取消当前待扫描的配对。
+  Future<void> cancelRemotePairing() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    await _connection.request(HostMethods.remoteCancelPairing, const {});
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;

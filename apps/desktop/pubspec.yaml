@@ -15,6 +15,7 @@ dependencies:
   athena_ui:
     path: ../../packages/ui
   file_selector: ^1.1.0
+  qr: ^3.0.2
 
 dev_dependencies:
   flutter_test:

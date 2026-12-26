@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 71 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 74 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart`、`remote_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -38,7 +38,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `artifacts.comments.list/add/resolve`；`plugins.list/install/setEnabled/uninstall`、
   `skills.list/create/update/delete`、`mcp.list/create/update/delete`、
   `bots.list/create/update/delete`、`marketplace.list/install`；`tools.list`、
-  `browser.navigate/click/back/snapshot`、`devices.list`、`computer.screenshot`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `browser.navigate/click/back/snapshot`、`devices.list`、`computer.screenshot`；
+  `remote.status`、`remote.createPairing`、`remote.cancelPairing`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -141,6 +142,28 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - Bots：`bots.*` 管理 Bot 角色（名称、职责、启用状态）；当前为注册表，尚未接入会话调度。
 - Marketplace：`marketplace.list` 返回内置离线目录（两个插件、两个 Skill）；
   `marketplace.install` 安装插件（写沙箱目录并默认启用）或 Skill（默认启用）。
+
+### 远程访问（LAN 配对 + E2EE）
+
+- `packages/remote_host` 实现 `RemoteHost`：`remote.createPairing` 按需启动（默认绑定
+  `0.0.0.0` 的随机端口）并生成一次性配对邀请：`id`、6 位 `code`、`expiresAt`（默认 5 分钟）
+  与 `url`（`http://<LAN IP>:<port>/?pair=<id>#key=<64 位十六进制密钥>`，密钥只放在 URL 片段中）。
+- Web 客户端内嵌在 `remote_host` 中，由 `GET /` 提供；WebSocket 入口为 `/remote`。握手：
+  客户端发送 `hello {pairingId, clientNonce}`，服务端返回 `challenge {serverNonce}`；
+  双方用 `HMAC-SHA256(secret, "athena-remote-v1:<clientNonce>:<serverNonce>")` 派生会话密钥。
+  之后每帧为 `{seq, c, t}`：`c` 是 HMAC-CTR（`HMAC(key, "ks|<seq>|<counter>")`）异或后的
+  base64 密文，`t = HMAC(key, "tag|<seq>|" || cipher)` 认证标签；两个方向各自递增 `seq`。
+  客户端首帧加密 `{"type":"auth"}` 验证密钥，成功后服务端回复加密 `{"type":"ready"}`；
+  配对二维码一次性使用（认证成功后从待配对表移除）。Web 客户端 JS 使用纯 JS SHA-256/HMAC，
+  与 Dart 端密文互通（已在开发时交叉校验）。
+- 认证后的请求为 `{type:"request", id, method, params}`，仅允许白名单方法：
+  `sessions.list/open/snapshot/prompt/cancel` 与 `permissions.respond`；其余返回错误。
+  宿主事件经 `publishEvent` 以 `{type:"event", event}` 加密广播。
+- Web 客户端页面：展示等待授权会话（调用 `sessions.open` 读取 `ToolEntry.permission`）与
+  每个权限选项按钮，点击后调用 `permissions.respond`；同时列出全部会话状态。
+- 桌面「远程」面板：显示服务状态、地址、已配对连接数，生成/取消二维码，用 `qr` 包渲染
+  QR（`CustomPaint` 使用设计 token 绘制）。
+- 尚未实现：SSH 部署、自建 relay、原生移动端 App（当前手机端为响应式 Web 页面）。
 
 ### 内置工具与 MCP 服务器
 

@@ -1187,6 +1187,43 @@ void main() {
     expect((await controller.computerScreenshot()).path, '/tmp/shot.png');
   });
 
+  test('manages remote pairing status', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    const offer = RemotePairingOffer(
+      id: 'pair-1',
+      code: '123456',
+      url: 'http://192.168.1.5:4580/?pair=pair-1#key=abc',
+      expiresAt: 5000,
+    );
+    connection.handlers[HostMethods.remoteStatus] = (_) => const RemoteStatus(
+      running: true,
+      url: 'http://192.168.1.5:4580',
+      pairedConnections: 1,
+      pairing: offer,
+    ).toJson();
+    connection.handlers[HostMethods.remoteCreatePairing] = (_) =>
+        offer.toJson();
+    connection.handlers[HostMethods.remoteCancelPairing] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final status = await controller.remoteStatus();
+    expect(status.running, isTrue);
+    expect(status.pairedConnections, 1);
+    expect(status.pairing?.code, '123456');
+    final created = await controller.createRemotePairing();
+    expect(created.id, 'pair-1');
+    await controller.cancelRemotePairing();
+    expect(
+      connection.requests.where(
+        (request) => request.$1 == HostMethods.remoteCancelPairing,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();
