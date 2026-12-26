@@ -16,6 +16,21 @@ typedef QuestionResponder = void Function(
   List<QuestionAnswer> answers,
 );
 
+/// 统一右侧面板的标签页。
+enum _PanelTab {
+  diff('Diff', 'Diff 审查'),
+  files('文件', '文件'),
+  git('Git', 'Git'),
+  search('搜索', '搜索'),
+  terminal('终端', '终端'),
+  ask('问答', '旁路问答');
+
+  const _PanelTab(this.label, this.title);
+
+  final String label;
+  final String title;
+}
+
 /// Athena 最小工作台：左侧会话列表，右侧对话区与输入框。
 class AthenaWorkbenchPage extends StatefulWidget {
   const AthenaWorkbenchPage({super.key, this.controller});
@@ -30,7 +45,7 @@ class AthenaWorkbenchPage extends StatefulWidget {
 class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   late final WorkbenchController _controller;
   late final bool _ownsController;
-  bool _showDiffPanel = false;
+  _PanelTab? _panelTab;
   bool _showPalette = false;
   bool _showOverview = false;
   final TextEditingController _paletteQuery = TextEditingController();
@@ -50,8 +65,12 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     super.dispose();
   }
 
-  void _toggleDiffPanel() {
-    setState(() => _showDiffPanel = !_showDiffPanel);
+  void _togglePanelTab(_PanelTab tab) {
+    setState(() => _panelTab = _panelTab == tab ? null : tab);
+  }
+
+  void _selectPanelTab(_PanelTab? tab) {
+    setState(() => _panelTab = tab);
   }
 
   void _toggleOverview() {
@@ -112,10 +131,13 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
           label: '停止当前回合',
           onRun: () => unawaited(controller.cancelTurn()),
         ),
-      _PaletteAction(
-        label: _showDiffPanel ? '隐藏 Diff 面板' : '打开 Diff 面板',
-        onRun: _toggleDiffPanel,
-      ),
+      for (final tab in _PanelTab.values)
+        _PaletteAction(
+          label: tab == _PanelTab.diff
+              ? (_panelTab == tab ? '隐藏 Diff 面板' : '打开 Diff 面板')
+              : (_panelTab == tab ? '关闭面板：${tab.title}' : '打开面板：${tab.title}'),
+          onRun: () => _togglePanelTab(tab),
+        ),
       for (final agent in controller.agents)
         if (agent.available)
           _PaletteAction(
@@ -164,8 +186,9 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
             ),
             WorkbenchConnectionState.connected => _ConnectedWorkbench(
               controller: _controller,
-              showDiffPanel: _showDiffPanel,
-              onToggleDiffPanel: _toggleDiffPanel,
+              panelTab: _panelTab,
+              onTogglePanelTab: _togglePanelTab,
+              onSelectPanelTab: _selectPanelTab,
               onOpenPalette: _openPalette,
               showOverview: _showOverview,
               onToggleOverview: _toggleOverview,
@@ -444,16 +467,18 @@ class _CommandPalette extends StatelessWidget {
 class _ConnectedWorkbench extends StatelessWidget {
   const _ConnectedWorkbench({
     required this.controller,
-    required this.showDiffPanel,
-    required this.onToggleDiffPanel,
+    required this.panelTab,
+    required this.onTogglePanelTab,
+    required this.onSelectPanelTab,
     required this.onOpenPalette,
     required this.showOverview,
     required this.onToggleOverview,
   });
 
   final WorkbenchController controller;
-  final bool showDiffPanel;
-  final VoidCallback onToggleDiffPanel;
+  final _PanelTab? panelTab;
+  final ValueChanged<_PanelTab> onTogglePanelTab;
+  final ValueChanged<_PanelTab?> onSelectPanelTab;
   final VoidCallback onOpenPalette;
   final bool showOverview;
   final VoidCallback onToggleOverview;
@@ -461,6 +486,7 @@ class _ConnectedWorkbench extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final diffs = _collectSessionDiffs(controller.snapshot);
+    final showPanel = panelTab;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -468,6 +494,8 @@ class _ConnectedWorkbench extends StatelessWidget {
           controller: controller,
           onOpenPalette: onOpenPalette,
           onOpenOverview: onToggleOverview,
+          onTogglePanel: () =>
+              onSelectPanelTab(panelTab == null ? _PanelTab.diff : null),
         ),
         Expanded(
           child: showOverview
@@ -480,11 +508,18 @@ class _ConnectedWorkbench extends StatelessWidget {
                 )
               : _PaneGrid(
                   controller: controller,
-                  showDiffPanel: showDiffPanel,
-                  onToggleDiffPanel: onToggleDiffPanel,
+                  showDiffPanel: panelTab == _PanelTab.diff,
+                  onToggleDiffPanel: () => onTogglePanelTab(_PanelTab.diff),
                 ),
         ),
-        if (!showOverview && showDiffPanel) _DiffPanel(diffs: diffs),
+        if (!showOverview && showPanel != null)
+          _RightPanel(
+            controller: controller,
+            tab: showPanel,
+            diffs: diffs,
+            onSelectTab: onSelectPanelTab,
+            onClose: () => onSelectPanelTab(null),
+          ),
       ],
     );
   }
@@ -842,11 +877,13 @@ class _Sidebar extends StatelessWidget {
     required this.controller,
     required this.onOpenPalette,
     required this.onOpenOverview,
+    required this.onTogglePanel,
   });
 
   final WorkbenchController controller;
   final VoidCallback onOpenPalette;
   final VoidCallback onOpenOverview;
+  final VoidCallback onTogglePanel;
 
   @override
   Widget build(BuildContext context) {
@@ -998,6 +1035,11 @@ class _Sidebar extends StatelessWidget {
                     },
                   ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: _ActionButton(label: '工作台面板', onTap: onTogglePanel),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
             child: _ActionButton(label: '总览', onTap: onOpenOverview),
@@ -1401,99 +1443,52 @@ List<_SessionDiffItem> _collectSessionDiffs(SessionSnapshot? snapshot) {
   return items;
 }
 
-class _DiffPanel extends StatelessWidget {
-  const _DiffPanel({required this.diffs});
+class _DiffPanelBody extends StatelessWidget {
+  const _DiffPanelBody({required this.diffs});
 
   final List<_SessionDiffItem> diffs;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Container(
-      width: AthenaSize.diffPanelWidth,
-      decoration: BoxDecoration(
-        color: colors.bgSidebar,
-        border: Border(
-          left: BorderSide(
-            color: colors.borderSubtle,
-            width: AthenaSize.borderWidth,
-          ),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AthenaSpacing.lg,
-              vertical: AthenaSpacing.md,
+    return diffs.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.all(AthenaSpacing.lg),
+            child: Text(
+              '本次会话还没有文件改动',
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textTertiary,
+              ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Diff 审查',
-                    style: AthenaTextStyles.bodyStrong.copyWith(
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${diffs.length} 处改动',
-                  style: AthenaTextStyles.caption.copyWith(
-                    color: colors.textTertiary,
-                  ),
-                ),
-              ],
+          )
+        : ListView.builder(
+            padding: const EdgeInsets.fromLTRB(
+              AthenaSpacing.md,
+              AthenaSpacing.none,
+              AthenaSpacing.md,
+              AthenaSpacing.lg,
             ),
-          ),
-          Expanded(
-            child: diffs.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(AthenaSpacing.lg),
-                    child: Text(
-                      '本次会话还没有文件改动',
-                      style: AthenaTextStyles.caption.copyWith(
-                        color: colors.textTertiary,
-                      ),
+            itemCount: diffs.length,
+            itemBuilder: (context, index) {
+              final item = diffs[index];
+              return Padding(
+                key: ValueKey('diff-$index-${item.path ?? ''}'),
+                padding: const EdgeInsets.only(bottom: AthenaSpacing.md),
+                child: Container(
+                  padding: const EdgeInsets.all(AthenaSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.bgSurface,
+                    borderRadius: BorderRadius.circular(AthenaRadius.lg),
+                    border: Border.all(
+                      color: colors.borderDefault,
+                      width: AthenaSize.borderWidth,
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(
-                      AthenaSpacing.md,
-                      AthenaSpacing.none,
-                      AthenaSpacing.md,
-                      AthenaSpacing.lg,
-                    ),
-                    itemCount: diffs.length,
-                    itemBuilder: (context, index) {
-                      final item = diffs[index];
-                      return Padding(
-                        key: ValueKey('diff-$index-${item.path ?? ''}'),
-                        padding: const EdgeInsets.only(
-                          bottom: AthenaSpacing.md,
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.all(AthenaSpacing.md),
-                          decoration: BoxDecoration(
-                            color: colors.bgSurface,
-                            borderRadius: BorderRadius.circular(
-                              AthenaRadius.lg,
-                            ),
-                            border: Border.all(
-                              color: colors.borderDefault,
-                              width: AthenaSize.borderWidth,
-                            ),
-                          ),
-                          child: _buildItem(context, item),
-                        ),
-                      );
-                    },
                   ),
-          ),
-        ],
-      ),
-    );
+                  child: _buildItem(context, item),
+                ),
+              );
+            },
+          );
   }
 
   Widget _buildItem(BuildContext context, _SessionDiffItem item) {
@@ -1520,6 +1515,1172 @@ class _DiffPanel extends StatelessWidget {
       path: item.path ?? '',
       oldText: item.oldText,
       newText: item.newText ?? '',
+    );
+  }
+}
+
+class _RightPanel extends StatelessWidget {
+  const _RightPanel({
+    required this.controller,
+    required this.tab,
+    required this.diffs,
+    required this.onSelectTab,
+    required this.onClose,
+  });
+
+  final WorkbenchController controller;
+  final _PanelTab tab;
+  final List<_SessionDiffItem> diffs;
+  final ValueChanged<_PanelTab?> onSelectTab;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final sessionId = controller.selectedSessionId ?? 'none';
+    return Container(
+      width: AthenaSize.diffPanelWidth,
+      decoration: BoxDecoration(
+        color: colors.bgSidebar,
+        border: Border(
+          left: BorderSide(
+            color: colors.borderSubtle,
+            width: AthenaSize.borderWidth,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AthenaSpacing.lg,
+              AthenaSpacing.md,
+              AthenaSpacing.sm,
+              AthenaSpacing.xs,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tab.title,
+                    style: AthenaTextStyles.bodyStrong.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                if (tab == _PanelTab.diff)
+                  Text(
+                    '${diffs.length} 处改动',
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                const SizedBox(width: AthenaSpacing.xs),
+                _ActionButton(label: '关闭', onTap: onClose),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final item in _PanelTab.values) ...[
+                    _ActionButton(
+                      key: ValueKey('panel-tab-${item.name}'),
+                      label: item.label,
+                      primary: item == tab,
+                      onTap: () => onSelectTab(item),
+                    ),
+                    const SizedBox(width: AthenaSpacing.xs),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AthenaSpacing.sm),
+          Expanded(
+            child: switch (tab) {
+              _PanelTab.diff => _DiffPanelBody(diffs: diffs),
+              _PanelTab.files => _FilesPanel(
+                key: ValueKey('files-$sessionId'),
+                controller: controller,
+              ),
+              _PanelTab.git => _GitPanel(
+                key: ValueKey('git-$sessionId'),
+                controller: controller,
+              ),
+              _PanelTab.search => _SearchPanel(
+                key: ValueKey('search-$sessionId'),
+                controller: controller,
+              ),
+              _PanelTab.terminal => _TerminalPanel(
+                key: ValueKey('terminal-$sessionId'),
+                controller: controller,
+              ),
+              _PanelTab.ask => _AskPanel(
+                key: ValueKey('ask-$sessionId'),
+                controller: controller,
+              ),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PanelHint extends StatelessWidget {
+  const _PanelHint({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AthenaSpacing.lg),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: AthenaTextStyles.caption.copyWith(color: colors.textTertiary),
+        ),
+      ),
+    );
+  }
+}
+
+class _PanelError extends StatelessWidget {
+  const _PanelError({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AthenaSpacing.md,
+        vertical: AthenaSpacing.xs,
+      ),
+      child: Text(
+        text,
+        style: AthenaTextStyles.caption.copyWith(color: colors.danger),
+      ),
+    );
+  }
+}
+
+class _PanelRow extends StatelessWidget {
+  const _PanelRow({
+    super.key,
+    required this.label,
+    required this.padding,
+    this.selected = false,
+    this.trailing,
+    required this.onTap,
+  });
+
+  final String label;
+  final EdgeInsetsGeometry padding;
+  final bool selected;
+  final String? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.md);
+    return Padding(
+      padding: padding,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AthenaSpacing.sm,
+            vertical: AthenaSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? colors.bgSelected : null,
+            borderRadius: radius,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: AthenaSpacing.xs),
+                Text(
+                  trailing!,
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilesPanel extends StatefulWidget {
+  const _FilesPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_FilesPanel> createState() => _FilesPanelState();
+}
+
+class _FilesPanelState extends State<_FilesPanel> {
+  final Map<String, List<WorkspaceFile>> _children = {};
+  final Set<String> _expanded = {};
+  final Set<String> _loadingDirs = {};
+  final TextEditingController _editor = TextEditingController();
+  String? _openPath;
+  bool _dirty = false;
+  bool _saving = false;
+  bool _loadingFile = false;
+  String? _message;
+  String? _error;
+  bool _noSession = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshRoot());
+  }
+
+  @override
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDir(String path) async {
+    if (_loadingDirs.contains(path)) return;
+    setState(() => _loadingDirs.add(path));
+    try {
+      final items = await widget.controller.listFiles(path);
+      if (!mounted) return;
+      setState(() {
+        _children[path] = items;
+        _loadingDirs.remove(path);
+        _error = null;
+        _noSession = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDirs.remove(path);
+        _error = formatPortErrorMessage(error);
+        _noSession = true;
+      });
+    }
+  }
+
+  Future<void> _refreshRoot() async {
+    if (widget.controller.selectedSessionId == null) {
+      setState(() => _noSession = true);
+      return;
+    }
+    await _loadDir('');
+  }
+
+  void _toggleDir(String path) {
+    setState(() {
+      if (_expanded.contains(path)) {
+        _expanded.remove(path);
+      } else {
+        _expanded.add(path);
+      }
+    });
+    if (!_children.containsKey(path)) unawaited(_loadDir(path));
+  }
+
+  Future<void> _openFile(String path) async {
+    setState(() {
+      _loadingFile = true;
+      _error = null;
+      _message = null;
+    });
+    try {
+      final result = await widget.controller.readFile(path);
+      if (!mounted) return;
+      setState(() {
+        _openPath = path;
+        _editor.text = result.text;
+        _dirty = false;
+        _loadingFile = false;
+        _message = result.truncated ? '文件过大，仅显示前 512 KB' : null;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingFile = false;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    final path = _openPath;
+    if (path == null || _saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+      _message = null;
+    });
+    try {
+      await widget.controller.writeFile(path, _editor.text);
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _dirty = false;
+        _message = '已保存';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
+  List<Widget> _treeRows(String parent, int depth) {
+    final entries = _children[parent] ?? const <WorkspaceFile>[];
+    final rows = <Widget>[];
+    for (final entry in entries) {
+      final indent = EdgeInsets.only(left: AthenaSpacing.xs * (depth + 1));
+      if (entry.isDirectory) {
+        final expanded = _expanded.contains(entry.path);
+        rows.add(
+          _PanelRow(
+            key: ValueKey('file-dir-${entry.path}'),
+            padding: indent,
+            label: '${expanded ? '▾' : '▸'} ${entry.name}',
+            selected: _openPath?.startsWith('${entry.path}/') ?? false,
+            onTap: () => _toggleDir(entry.path),
+          ),
+        );
+        if (expanded) rows.addAll(_treeRows(entry.path, depth + 1));
+      } else {
+        rows.add(
+          _PanelRow(
+            key: ValueKey('file-${entry.path}'),
+            padding: indent,
+            label: entry.name,
+            selected: _openPath == entry.path,
+            onTap: () => unawaited(_openFile(entry.path)),
+          ),
+        );
+      }
+    }
+    return rows;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    if (_noSession && _children.isEmpty && _openPath == null) {
+      return _PanelHint(text: _error ?? '请先在左侧打开或新建一个会话');
+    }
+    final rows = _treeRows('', 0);
+    final loadingRoot = _loadingDirs.contains('');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: 2,
+          child: rows.isEmpty
+              ? _PanelHint(text: loadingRoot ? '正在读取…' : (_error ?? '工作区是空的'))
+              : ListView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AthenaSpacing.sm,
+                  ),
+                  children: rows,
+                ),
+        ),
+        Container(height: AthenaSize.borderWidth, color: colors.borderSubtle),
+        Expanded(
+          flex: 3,
+          child: _openPath == null
+              ? _PanelHint(
+                  text: _loadingFile ? '正在读取…' : (_error ?? '点击文件查看和编辑'),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AthenaSpacing.md,
+                        AthenaSpacing.sm,
+                        AthenaSpacing.md,
+                        AthenaSpacing.xs,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _openPath!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AthenaTextStyles.codeSmall.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          if (_message != null) ...[
+                            Text(
+                              _message!,
+                              style: AthenaTextStyles.caption.copyWith(
+                                color: colors.textTertiary,
+                              ),
+                            ),
+                            const SizedBox(width: AthenaSpacing.xs),
+                          ],
+                          _ActionButton(
+                            label: _saving ? '保存中…' : (_dirty ? '保存*' : '保存'),
+                            onTap: _saving ? () {} : () => unawaited(_save()),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_error != null) _PanelError(text: _error!),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AthenaSpacing.md,
+                          AthenaSpacing.none,
+                          AthenaSpacing.md,
+                          AthenaSpacing.md,
+                        ),
+                        child: TextField(
+                          key: const ValueKey('files-editor'),
+                          controller: _editor,
+                          onChanged: (_) {
+                            if (!_dirty) setState(() => _dirty = true);
+                          },
+                          expands: true,
+                          maxLines: null,
+                          minLines: null,
+                          textAlignVertical: TextAlignVertical.top,
+                          style: AthenaTextStyles.codeSmall.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                          cursorColor: colors.accent,
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: colors.bgSurface,
+                            contentPadding: const EdgeInsets.all(
+                              AthenaSpacing.sm,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(
+                                AthenaRadius.md,
+                              ),
+                              borderSide: BorderSide(
+                                color: colors.borderDefault,
+                                width: AthenaSize.borderWidth,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(
+                                AthenaRadius.md,
+                              ),
+                              borderSide: BorderSide(
+                                color: colors.controlOn,
+                                width: AthenaSize.borderWidthFocus,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GitPanel extends StatefulWidget {
+  const _GitPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_GitPanel> createState() => _GitPanelState();
+}
+
+class _GitPanelState extends State<_GitPanel> {
+  GitStatusResult? _status;
+  PullRequestInfo? _pr;
+  bool _loading = true;
+  String? _error;
+  String? _selectedPath;
+  String? _diff;
+  bool _loadingDiff = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    if (widget.controller.selectedSessionId == null) {
+      setState(() => _loading = false);
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final status = await widget.controller.gitStatus();
+      PullRequestInfo? pr;
+      if (status.isRepo) {
+        try {
+          pr = await widget.controller.gitPullRequest();
+        } on Object {
+          pr = null;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _pr = pr;
+        _loading = false;
+      });
+      final selected = _selectedPath;
+      if (selected != null &&
+          status.changes.any((change) => change.path == selected)) {
+        await _selectChange(selected);
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _selectChange(String path) async {
+    setState(() {
+      _selectedPath = path;
+      _loadingDiff = true;
+      _diff = null;
+    });
+    try {
+      final result = await widget.controller.gitDiff(path: path);
+      if (!mounted || _selectedPath != path) return;
+      setState(() {
+        _diff = result.diff;
+        _loadingDiff = false;
+      });
+    } on Object catch (error) {
+      if (!mounted || _selectedPath != path) return;
+      setState(() {
+        _diff = formatPortErrorMessage(error);
+        _loadingDiff = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textTertiary,
+    );
+    if (_loading && _status == null) {
+      return const _PanelHint(text: '正在读取 Git 状态…');
+    }
+    if (widget.controller.selectedSessionId == null) {
+      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+    }
+    final status = _status;
+    if (status == null) {
+      return _PanelHint(text: _error ?? '无法读取 Git 状态');
+    }
+    if (!status.isRepo) {
+      return const _PanelHint(text: '当前工作目录不是 Git 仓库');
+    }
+    final pr = _pr;
+    return ListView(
+      padding: const EdgeInsets.all(AthenaSpacing.md),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '分支：${status.branch ?? '（游离 HEAD）'}',
+                style: AthenaTextStyles.codeSmall.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+            ),
+            _ActionButton(label: '刷新', onTap: () => unawaited(_refresh())),
+          ],
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        Text(
+          pr == null
+              ? '没有关联的 PR'
+              : 'PR #${pr.number} · ${pr.state} · ${pr.title}\n${pr.url}',
+          style: caption,
+        ),
+        const SizedBox(height: AthenaSpacing.md),
+        Text(
+          '改动 (${status.changes.length})',
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        if (status.changes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
+            child: Text('工作区干净', style: caption),
+          )
+        else
+          for (final change in status.changes)
+            _PanelRow(
+              label: change.path,
+              padding: const EdgeInsets.only(top: AthenaSpacing.xs),
+              selected: _selectedPath == change.path,
+              trailing: change.status.trim(),
+              onTap: () => unawaited(_selectChange(change.path)),
+            ),
+        if (_selectedPath != null) ...[
+          const SizedBox(height: AthenaSpacing.sm),
+          if (_loadingDiff)
+            Text('正在加载 diff…', style: caption)
+          else if (_diff != null && _diff!.trim().isNotEmpty)
+            _UnifiedDiffCard(text: _diff!)
+          else
+            Text('没有差异', style: caption),
+        ],
+        const SizedBox(height: AthenaSpacing.lg),
+        Text(
+          '最近提交',
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        if (status.commits.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
+            child: Text('还没有提交', style: caption),
+          )
+        else
+          for (final commit in status.commits)
+            Padding(
+              padding: const EdgeInsets.only(top: AthenaSpacing.xs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      commit.subject,
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AthenaSpacing.xs),
+                  Text('${commit.author} ${commit.hash}', style: caption),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _SearchPanel extends StatefulWidget {
+  const _SearchPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_SearchPanel> createState() => _SearchPanelState();
+}
+
+class _SearchPanelState extends State<_SearchPanel> {
+  final TextEditingController _query = TextEditingController();
+  List<FileSearchMatch> _matches = const [];
+  bool _loading = false;
+  bool _searched = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    final query = _query.text.trim();
+    if (query.isEmpty || _loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final matches = await widget.controller.searchFiles(query);
+      if (!mounted) return;
+      setState(() {
+        _matches = matches;
+        _loading = false;
+        _searched = true;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+        _searched = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    if (widget.controller.selectedSessionId == null) {
+      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AthenaSpacing.md),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('search-query'),
+                  controller: _query,
+                  style: AthenaTextStyles.body.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                  cursorColor: colors.accent,
+                  onSubmitted: (_) => unawaited(_search()),
+                  decoration: InputDecoration(
+                    hintText: '搜索工作区文本…',
+                    hintStyle: AthenaTextStyles.body.copyWith(
+                      color: colors.textPlaceholder,
+                    ),
+                    filled: true,
+                    fillColor: colors.bgSurface,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AthenaSpacing.sm,
+                      vertical: AthenaSpacing.sm,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      borderSide: BorderSide(
+                        color: colors.borderDefault,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      borderSide: BorderSide(
+                        color: colors.controlOn,
+                        width: AthenaSize.borderWidthFocus,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AthenaSpacing.xs),
+              _ActionButton(
+                key: const ValueKey('search-submit'),
+                label: _loading ? '搜索中…' : '搜索',
+                primary: true,
+                onTap: () => unawaited(_search()),
+              ),
+            ],
+          ),
+        ),
+        if (_error != null) _PanelError(text: _error!),
+        if (_searched && _matches.isEmpty && _error == null)
+          const _PanelHint(text: '没有找到匹配内容')
+        else ...[
+          if (_searched)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+              child: Text(
+                '${_matches.length} 条结果',
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+            ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(AthenaSpacing.md),
+              itemCount: _matches.length,
+              itemBuilder: (context, index) {
+                final match = _matches[index];
+                return Padding(
+                  key: ValueKey('search-${match.path}-${match.line}'),
+                  padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+                  child: Container(
+                    padding: const EdgeInsets.all(AthenaSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: colors.bgSurface,
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      border: Border.all(
+                        color: colors.borderDefault,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${match.path}:${match.line}',
+                          style: AthenaTextStyles.codeSmall.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: AthenaSpacing.xs),
+                        Text(
+                          match.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AthenaTextStyles.codeSmall.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TerminalPanel extends StatefulWidget {
+  const _TerminalPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_TerminalPanel> createState() => _TerminalPanelState();
+}
+
+class _TerminalPanelState extends State<_TerminalPanel> {
+  final TextEditingController _command = TextEditingController();
+  String _output = '';
+  bool _running = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _command.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    final command = _command.text.trim();
+    if (command.isEmpty || _running) return;
+    _command.clear();
+    setState(() {
+      _running = true;
+      _error = null;
+      _output += '\$ $command\n';
+    });
+    try {
+      final result = await widget.controller.runTerminal(command);
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        var next = result.output;
+        if (next.isNotEmpty && !next.endsWith('\n')) next = '$next\n';
+        _output = '$_output$next[退出码 ${result.exitCode}]\n';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    if (widget.controller.selectedSessionId == null) {
+      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AthenaSpacing.md,
+              AthenaSpacing.none,
+              AthenaSpacing.md,
+              AthenaSpacing.sm,
+            ),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AthenaSpacing.sm),
+              decoration: BoxDecoration(
+                color: colors.bgSurface,
+                borderRadius: BorderRadius.circular(AthenaRadius.md),
+                border: Border.all(
+                  color: colors.borderDefault,
+                  width: AthenaSize.borderWidth,
+                ),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  _output.isEmpty ? '在会话工作目录中执行命令' : _output,
+                  style: AthenaTextStyles.codeSmall.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_error != null) _PanelError(text: _error!),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AthenaSpacing.md,
+            AthenaSpacing.none,
+            AthenaSpacing.md,
+            AthenaSpacing.md,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('terminal-command'),
+                  controller: _command,
+                  style: AthenaTextStyles.codeSmall.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                  cursorColor: colors.accent,
+                  onSubmitted: (_) => unawaited(_run()),
+                  decoration: InputDecoration(
+                    hintText: '输入命令…',
+                    hintStyle: AthenaTextStyles.codeSmall.copyWith(
+                      color: colors.textPlaceholder,
+                    ),
+                    filled: true,
+                    fillColor: colors.bgSurface,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AthenaSpacing.sm,
+                      vertical: AthenaSpacing.sm,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      borderSide: BorderSide(
+                        color: colors.borderDefault,
+                        width: AthenaSize.borderWidth,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AthenaRadius.md),
+                      borderSide: BorderSide(
+                        color: colors.controlOn,
+                        width: AthenaSize.borderWidthFocus,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AthenaSpacing.xs),
+              _ActionButton(
+                key: const ValueKey('terminal-run'),
+                label: _running ? '运行中…' : '运行',
+                primary: true,
+                onTap: () => unawaited(_run()),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AskPanel extends StatefulWidget {
+  const _AskPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_AskPanel> createState() => _AskPanelState();
+}
+
+class _AskPanelState extends State<_AskPanel> {
+  final TextEditingController _question = TextEditingController();
+  String? _answer;
+  String? _error;
+  bool _asking = false;
+
+  @override
+  void dispose() {
+    _question.dispose();
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    final question = _question.text.trim();
+    if (question.isEmpty || _asking) return;
+    setState(() {
+      _asking = true;
+      _error = null;
+      _answer = null;
+    });
+    try {
+      final result = await widget.controller.sideQuestion(question);
+      if (!mounted) return;
+      setState(() {
+        _answer = result.answer;
+        _asking = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _asking = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    if (widget.controller.selectedSessionId == null) {
+      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AthenaSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '旁路问答不会写入会话线程',
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              TextField(
+                key: const ValueKey('ask-question'),
+                controller: _question,
+                minLines: 2,
+                maxLines: 4,
+                style: AthenaTextStyles.body.copyWith(
+                  color: colors.textPrimary,
+                ),
+                cursorColor: colors.accent,
+                decoration: InputDecoration(
+                  hintText: '向当前 Agent 提一个问题…',
+                  hintStyle: AthenaTextStyles.body.copyWith(
+                    color: colors.textPlaceholder,
+                  ),
+                  filled: true,
+                  fillColor: colors.bgSurface,
+                  contentPadding: const EdgeInsets.all(AthenaSpacing.sm),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AthenaRadius.md),
+                    borderSide: BorderSide(
+                      color: colors.borderDefault,
+                      width: AthenaSize.borderWidth,
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AthenaRadius.md),
+                    borderSide: BorderSide(
+                      color: colors.controlOn,
+                      width: AthenaSize.borderWidthFocus,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: _ActionButton(
+                  key: const ValueKey('ask-submit'),
+                  label: _asking ? '思考中…' : '提问',
+                  primary: true,
+                  onTap: () => unawaited(_ask()),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_error != null) _PanelError(text: _error!),
+        if (_asking)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: _PanelHint(text: '正在思考…'),
+          ),
+        if (_answer != null)
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(
+                AthenaSpacing.md,
+                AthenaSpacing.none,
+                AthenaSpacing.md,
+                AthenaSpacing.md,
+              ),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AthenaSpacing.md),
+                decoration: BoxDecoration(
+                  color: colors.bgSurface,
+                  borderRadius: BorderRadius.circular(AthenaRadius.md),
+                  border: Border.all(
+                    color: colors.borderDefault,
+                    width: AthenaSize.borderWidth,
+                  ),
+                ),
+                child: AthenaMarkdown(data: _answer!),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -2629,6 +3790,7 @@ class _AgentChip extends StatelessWidget {
 
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
+    super.key,
     required this.label,
     required this.onTap,
     this.primary = false,

@@ -232,6 +232,141 @@ class WorkbenchController extends ChangeNotifier {
     if (sessionId != null) await selectSession(sessionId, paneKey: pane.key);
   }
 
+  String _requireSessionId({String? paneKey}) {
+    final id = (paneByKey(paneKey) ?? activePane).sessionId;
+    if (id == null) throw StateError('当前窗格还没有会话');
+    return id;
+  }
+
+  Future<Object?> _workspaceRequest(String method, JsonMap params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    return _connection.request(method, params);
+  }
+
+  /// 列出会话工作区某个目录下的文件与子目录。
+  Future<List<WorkspaceFile>> listFiles(String path, {String? paneKey}) async {
+    final result = await _workspaceRequest(
+      HostMethods.filesList,
+      FilesListParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        path: path,
+      ).toJson(),
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        WorkspaceFile.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 读取工作区文本文件。
+  Future<FileReadResult> readFile(String path, {String? paneKey}) async {
+    final result = await _workspaceRequest(
+      HostMethods.filesRead,
+      FilesReadParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        path: path,
+      ).toJson(),
+    );
+    return FileReadResult.fromJson(jsonValueMap(result, r'$.read'));
+  }
+
+  /// 保存工作区文本文件。
+  Future<void> writeFile(String path, String text, {String? paneKey}) async {
+    await _workspaceRequest(
+      HostMethods.filesWrite,
+      FilesWriteParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        path: path,
+        text: text,
+      ).toJson(),
+    );
+  }
+
+  /// 在工作区文本文件中搜索。
+  Future<List<FileSearchMatch>> searchFiles(
+    String query, {
+    String? paneKey,
+  }) async {
+    final result = await _workspaceRequest(
+      HostMethods.filesSearch,
+      FilesSearchParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        query: query,
+      ).toJson(),
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        FileSearchMatch.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 工作区 Git 状态与最近提交。
+  Future<GitStatusResult> gitStatus({String? paneKey}) async {
+    final result = await _workspaceRequest(
+      HostMethods.gitStatus,
+      GitStatusParams(sessionId: _requireSessionId(paneKey: paneKey)).toJson(),
+    );
+    return GitStatusResult.fromJson(jsonValueMap(result, r'$.gitStatus'));
+  }
+
+  /// 工作区 unified diff。
+  Future<GitDiffResult> gitDiff({
+    String? path,
+    bool staged = false,
+    String? paneKey,
+  }) async {
+    final result = await _workspaceRequest(
+      HostMethods.gitDiff,
+      GitDiffParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        path: path,
+        staged: staged,
+      ).toJson(),
+    );
+    return GitDiffResult.fromJson(jsonValueMap(result, r'$.gitDiff'));
+  }
+
+  /// 当前分支关联的 Pull Request；没有或不可用时为 null。
+  Future<PullRequestInfo?> gitPullRequest({String? paneKey}) async {
+    final result = await _workspaceRequest(
+      HostMethods.gitPr,
+      GitPullRequestParams(sessionId: _requireSessionId(paneKey: paneKey))
+          .toJson(),
+    );
+    if (result == null) return null;
+    return PullRequestInfo.fromJson(jsonValueMap(result, r'$.gitPr'));
+  }
+
+  /// 在会话工作目录中执行一条 shell 命令。
+  Future<TerminalRunResult> runTerminal(
+    String command, {
+    String? paneKey,
+  }) async {
+    final result = await _workspaceRequest(
+      HostMethods.terminalRun,
+      TerminalRunParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        command: command,
+      ).toJson(),
+    );
+    return TerminalRunResult.fromJson(jsonValueMap(result, r'$.terminalRun'));
+  }
+
+  /// 旁路问答：不写入会话线程的一次性回答。
+  Future<SideQuestionResult> sideQuestion(
+    String question, {
+    String? paneKey,
+  }) async {
+    final result = await _workspaceRequest(
+      HostMethods.sessionsSideQuestion,
+      SideQuestionParams(
+        sessionId: _requireSessionId(paneKey: paneKey),
+        question: question,
+      ).toJson(),
+    );
+    return SideQuestionResult.fromJson(jsonValueMap(result, r'$.sideQuestion'));
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;

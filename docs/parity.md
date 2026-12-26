@@ -18,7 +18,7 @@
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
 | 多分屏（最多九格） | `src/renderer` | `apps/desktop`、`ui` | 已对齐 |
-| 统一右侧面板 | `src/renderer` | `ui` | 未开始 |
+| 统一右侧面板 | `src/renderer` | `ui` | 已对齐 |
 | 命令面板与全局搜索 | `src/renderer` | `ui` | 进行中 |
 | 主题与 i18n | `src/renderer/src/styles`、`src/shared/locales` | `ui`、`core` | 未开始 |
 
@@ -28,7 +28,7 @@
 |---|---|---|---|
 | worktree 隔离 | `src/agent-host` | `agent_host` | 已对齐 |
 | Diff 审查与 PR / GitHub 引用 | `src/renderer` | `ui`、`agent_host` | 进行中 |
-| 每会话终端 | `src/terminal-host` | `terminal_host` | 未开始 |
+| 每会话终端 | `src/terminal-host` | `terminal_host` | 进行中 |
 
 ## 自动化与 Artifacts
 

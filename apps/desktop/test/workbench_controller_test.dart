@@ -635,6 +635,77 @@ void main() {
     expect(controller.selectedSessionId, 's2');
   });
 
+  test('routes workspace panel requests to the active session', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => [
+      _summary(id: 's1', title: 'first').toJson(),
+    ];
+    connection.handlers[HostMethods.sessionsOpen] = (_) => _snapshot().toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+    connection.handlers[HostMethods.filesList] = (params) {
+      expect((params! as Map)['sessionId'], 's1');
+      expect((params as Map)['path'], 'lib');
+      return [
+        const WorkspaceFile(
+          name: 'main.dart',
+          path: 'lib/main.dart',
+          isDirectory: false,
+        ).toJson(),
+      ];
+    };
+    connection.handlers[HostMethods.filesRead] = (_) => const FileReadResult(
+      path: 'lib/main.dart',
+      text: 'void main() {}',
+    ).toJson();
+    connection.handlers[HostMethods.filesWrite] = (_) => null;
+    connection.handlers[HostMethods.filesSearch] = (_) => [
+      const FileSearchMatch(
+        path: 'lib/main.dart',
+        line: 1,
+        text: 'main',
+      ).toJson(),
+    ];
+    connection.handlers[HostMethods.gitStatus] = (_) => const GitStatusResult(
+      isRepo: true,
+      branch: 'main',
+      changes: [GitChange(path: 'a.txt', status: ' M')],
+    ).toJson();
+    connection.handlers[HostMethods.gitDiff] = (_) =>
+        const GitDiffResult(diff: '+changed').toJson();
+    connection.handlers[HostMethods.gitPr] = (_) => null;
+    connection.handlers[HostMethods.terminalRun] = (params) {
+      expect((params! as Map)['command'], 'echo hi');
+      return const TerminalRunResult(exitCode: 0, output: 'hi\n').toJson();
+    };
+    connection.handlers[HostMethods.sessionsSideQuestion] = (_) =>
+        const SideQuestionResult(answer: 'because').toJson();
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    final files = await controller.listFiles('lib');
+    expect(files.single.path, 'lib/main.dart');
+    final file = await controller.readFile('lib/main.dart');
+    expect(file.text, 'void main() {}');
+    await controller.writeFile('lib/main.dart', 'updated');
+    final writeRequest = connection.requests.lastWhere(
+      (request) => request.$1 == HostMethods.filesWrite,
+    );
+    expect((writeRequest.$2! as Map)['text'], 'updated');
+    final matches = await controller.searchFiles('main');
+    expect(matches.single.line, 1);
+    final status = await controller.gitStatus();
+    expect(status.branch, 'main');
+    expect(status.changes.single.path, 'a.txt');
+    final diff = await controller.gitDiff(path: 'a.txt');
+    expect(diff.diff, '+changed');
+    expect(await controller.gitPullRequest(), isNull);
+    final terminal = await controller.runTerminal('echo hi');
+    expect(terminal.output, 'hi\n');
+    final side = await controller.sideQuestion('why');
+    expect(side.answer, 'because');
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();
