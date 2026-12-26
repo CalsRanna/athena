@@ -20,9 +20,14 @@ void main() {
       }
       await request.response.close();
     });
+    final opened = <(String, List<String>)>[];
     final daemon = await DaemonServer.start(
       token: 'update-dl-token',
       updatesDir: '${temp.path}/updates',
+      opener: (executable, args) async {
+        opened.add((executable, args));
+        return ProcessResult(0, 0, 'opened', '');
+      },
       routineStorePath: '${temp.path}/routines.json',
       workflowStorePath: '${temp.path}/workflows.json',
       artifactStorePath: '${temp.path}/artifacts.json',
@@ -71,6 +76,31 @@ void main() {
     expect(result.sizeBytes, 5);
     expect(result.path, endsWith('athena.zip'));
     expect(await File(result.path).readAsBytes(), [1, 2, 3, 4, 5]);
+
+    final applyRaw = await request(
+      HostMethods.updateApply,
+      UpdateApplyParams(path: result.path).toJson(),
+    );
+    final applied = UpdateApplyResult.fromJson(
+      jsonValueMap(applyRaw, r'$.updateApply'),
+    );
+    expect(applied.launched, isTrue);
+    expect(applied.output, 'opened');
+    expect(opened.single.$2, [result.path]);
+
+    await expectLater(
+      request(
+        HostMethods.updateApply,
+        const UpdateApplyParams(path: '/tmp/outside.zip').toJson(),
+      ),
+      throwsA(
+        isA<PortError>().having(
+          (error) => error.code,
+          'code',
+          PortErrorCode.invalidParams.wireName,
+        ),
+      ),
+    );
 
     await expectLater(
       request(

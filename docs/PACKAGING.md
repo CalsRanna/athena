@@ -49,4 +49,4 @@ daemon 的 `update.check` RPC 读取更新源（`ATHENA_UPDATE_FEED` 环境变�
 ```
 
 桌面端命令面板「检查更新」打开更新对话框：显示新版本与说明，可点击「下载更新」调用
-`update.download` 把更新文件保存到 `<athenaHome>/updates/`；自动安装/重启尚未实现。
+`update.download` 把更新文件保存到 `<athenaHome>/updates/`，随后「打开更新文件」通过 `update.apply` 调用系统默认打开方式；静默安装与自动重启尚未实现。

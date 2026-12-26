@@ -29,6 +29,12 @@ class ThemePreferenceController extends ChangeNotifier {
     ThemeMode.dark => '深色',
   };
 
+  String get englishLabel => switch (_mode) {
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+
   Future<void> load() async {
     final file = File(storePath);
     if (!await file.exists()) return;

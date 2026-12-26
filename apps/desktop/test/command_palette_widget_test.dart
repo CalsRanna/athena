@@ -116,6 +116,11 @@ class _PaletteConnection implements DaemonConnection {
           path: '/tmp/updates/athena.zip',
           sizeBytes: 42,
         ).toJson();
+      case HostMethods.updateApply:
+        return const UpdateApplyResult(
+          launched: true,
+          output: 'opened',
+        ).toJson();
       case HostMethods.reportsCreate:
         final map = (params! as Map).cast<String, Object?>();
         expect(map['title'], '崩溃');
@@ -256,6 +261,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('update-download')));
     await tester.pumpAndSettle();
     expect(find.textContaining('/tmp/updates/athena.zip'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('update-open')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已打开更新文件'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('update-close')));
     await tester.pumpAndSettle();
     expect(find.text('检查更新'), findsNothing);

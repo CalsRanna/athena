@@ -39,6 +39,7 @@ class DaemonServer {
     required this._reportsDir,
     required this._updateFeedPath,
     required this._updatesDir,
+    required this._opener,
   });
 
   static Future<DaemonServer> start({
@@ -65,6 +66,8 @@ class DaemonServer {
     String? reportsDir,
     String? updateFeedPath,
     String? updatesDir,
+    Future<ProcessResult> Function(String executable, List<String> args)?
+    opener,
   }) async {
     final http = await HttpServer.bind(host, port);
     final registry =
@@ -122,6 +125,7 @@ class DaemonServer {
       updateFeedPath: updateFeedPath,
       updatesDir:
           updatesDir ?? '${athenaHome()}${Platform.pathSeparator}updates',
+      opener: opener ?? _defaultOpener,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -155,6 +159,8 @@ class DaemonServer {
   final String _reportsDir;
   final String? _updateFeedPath;
   final String _updatesDir;
+  final Future<ProcessResult> Function(String executable, List<String> args)
+  _opener;
   int _reportSequence = 0;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
@@ -462,6 +468,41 @@ class DaemonServer {
       );
     } finally {
       client.close(force: true);
+    }
+  }
+
+  Future<UpdateApplyResult> _applyUpdate(UpdateApplyParams params) async {
+    final absoluteUpdates = Directory(_updatesDir).absolute.path;
+    final file = File(params.path).absolute;
+    final parent = file.parent.path;
+    if (parent != absoluteUpdates ||
+        !file.path.startsWith('$absoluteUpdates${Platform.pathSeparator}')) {
+      throw const HostException(PortErrorCode.invalidParams, '只能打开已下载到更新目录的文件');
+    }
+    if (!await file.exists()) {
+      throw const HostException(PortErrorCode.notFound, '更新文件不存在');
+    }
+    final String executable;
+    final List<String> args;
+    if (Platform.isMacOS) {
+      executable = 'open';
+      args = [file.path];
+    } else if (Platform.isWindows) {
+      executable = 'cmd';
+      args = ['/c', 'start', '', file.path];
+    } else {
+      executable = 'xdg-open';
+      args = [file.path];
+    }
+    try {
+      final result = await _opener(executable, args);
+      final output = '${result.stdout}${result.stderr}'.trim();
+      return UpdateApplyResult(launched: result.exitCode == 0, output: output);
+    } on Object catch (error) {
+      throw HostException(
+        PortErrorCode.internal,
+        '无法打开更新文件：${formatPortErrorMessage(error)}',
+      );
     }
   }
 
@@ -935,6 +976,9 @@ class DaemonServer {
       case HostMethods.updateDownload:
         return (await _downloadUpdate(UpdateDownloadParams.fromJson(params)))
             .toJson();
+      case HostMethods.updateApply:
+        return (await _applyUpdate(UpdateApplyParams.fromJson(params)))
+            .toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:
@@ -1032,3 +1076,6 @@ String? _findNativeMcpScript() {
   }
   return null;
 }
+
+Future<ProcessResult> _defaultOpener(String executable, List<String> args) =>
+    Process.run(executable, args);

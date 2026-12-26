@@ -1343,6 +1343,10 @@ void main() {
         sizeBytes: 123,
       ).toJson();
     };
+    connection.handlers[HostMethods.updateApply] = (params) {
+      expect((params! as Map)['path'], '/tmp/updates/athena.zip');
+      return const UpdateApplyResult(launched: true, output: 'opened').toJson();
+    };
     final controller = createController();
     addTearDown(controller.dispose);
     await controller.start();
@@ -1355,6 +1359,8 @@ void main() {
     );
     expect(downloaded.path, '/tmp/updates/athena.zip');
     expect(downloaded.sizeBytes, 123);
+    final applied = await controller.applyUpdate(downloaded.path);
+    expect(applied.launched, isTrue);
   });
 
   test('caps panes at nine', () async {

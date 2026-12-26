@@ -127,3 +127,30 @@ class UpdateDownloadResult {
 
   JsonMap toJson() => {'path': path, 'sizeBytes': sizeBytes};
 }
+
+/// `update.apply` 参数：用系统默认方式打开已下载的更新文件。
+class UpdateApplyParams {
+  const UpdateApplyParams({required this.path});
+
+  factory UpdateApplyParams.fromJson(JsonMap json) =>
+      UpdateApplyParams(path: jsonString(json, 'path'));
+
+  final String path;
+
+  JsonMap toJson() => {'path': path};
+}
+
+/// `update.apply` 结果。
+class UpdateApplyResult {
+  const UpdateApplyResult({required this.launched, required this.output});
+
+  factory UpdateApplyResult.fromJson(JsonMap json) => UpdateApplyResult(
+    launched: json['launched'] == true,
+    output: jsonStringOrNull(json, 'output') ?? '',
+  );
+
+  final bool launched;
+  final String output;
+
+  JsonMap toJson() => {'launched': launched, 'output': output};
+}

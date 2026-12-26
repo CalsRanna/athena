@@ -43,5 +43,13 @@ void main() {
       const UpdateDownloadParams(url: 'https://example.com/a.zip').toJson(),
     );
     expect(params.url, 'https://example.com/a.zip');
+    final applied = UpdateApplyResult.fromJson(
+      const UpdateApplyResult(launched: true, output: 'ok').toJson(),
+    );
+    expect(applied.launched, isTrue);
+    final applyParams = UpdateApplyParams.fromJson(
+      const UpdateApplyParams(path: '/tmp/a.zip').toJson(),
+    );
+    expect(applyParams.path, '/tmp/a.zip');
   });
 }

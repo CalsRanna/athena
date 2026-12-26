@@ -216,7 +216,11 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
         onRun: _cycleLanguage,
       ),
       _PaletteAction(
-        label: '切换主题：${ThemePreferenceScope.maybeOf(context)?.label ?? '跟随系统'}',
+        label: l10n(
+          context,
+          '切换主题：${ThemePreferenceScope.maybeOf(context)?.label ?? '跟随系统'}',
+          'Theme: ${ThemePreferenceScope.maybeOf(context)?.englishLabel ?? 'System'}',
+        ),
         onRun: _cycleTheme,
       ),
       _PaletteAction(
@@ -388,7 +392,7 @@ class _NoticeToast extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '通知',
+              l10n(context, '通知', 'Notice'),
               style: AthenaTextStyles.caption.copyWith(
                 color: colors.textTertiary,
               ),
@@ -402,9 +406,16 @@ class _NoticeToast extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                _ActionButton(label: '关闭', onTap: onDismiss),
+                _ActionButton(
+                  label: l10n(context, '关闭', 'Dismiss'),
+                  onTap: onDismiss,
+                ),
                 const SizedBox(width: AthenaSpacing.xs),
-                _ActionButton(label: '查看', primary: true, onTap: onOpen),
+                _ActionButton(
+                  label: l10n(context, '查看', 'View'),
+                  primary: true,
+                  onTap: onOpen,
+                ),
               ],
             ),
           ],
@@ -436,7 +447,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   UpdateStatus? _status;
   bool _loading = true;
   bool _downloading = false;
+  bool _applying = false;
   String? _error;
+  String? _applyMessage;
   String? _downloadPath;
 
   @override
@@ -490,6 +503,40 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
   }
 
+  Future<void> _apply() async {
+    final path = _downloadPath;
+    if (path == null || _applying) return;
+    setState(() {
+      _applying = true;
+      _error = null;
+      _applyMessage = null;
+    });
+    try {
+      final result = await widget.controller.applyUpdate(path);
+      if (!mounted) return;
+      setState(() {
+        _applying = false;
+        _applyMessage = result.launched
+            ? l10n(
+                context,
+                '已打开更新文件，请按安装器提示完成更新',
+                'Update file opened; follow the installer to finish',
+              )
+            : l10n(
+                context,
+                '无法打开更新文件${result.output.isEmpty ? '' : '：${result.output}'}',
+                'Could not open update file${result.output.isEmpty ? '' : ': ${result.output}'}',
+              );
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _applying = false;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -516,28 +563,46 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '检查更新',
+                l10n(context, '检查更新', 'Check for updates'),
                 style: AthenaTextStyles.title.copyWith(
                   color: colors.textPrimary,
                 ),
               ),
               const SizedBox(height: AthenaSpacing.xs),
-              Text('当前版本：$athenaVersion', style: caption),
+              Text(
+                l10n(
+                  context,
+                  '当前版本：$athenaVersion',
+                  'Current version: $athenaVersion',
+                ),
+                style: caption,
+              ),
               const SizedBox(height: AthenaSpacing.md),
               if (_error != null) _PanelError(text: _error!),
               if (_loading)
-                Text('正在检查更新源…', style: caption)
+                Text(
+                  l10n(context, '正在检查更新源…', 'Checking update feed…'),
+                  style: caption,
+                )
               else if (status != null) ...[
                 if (status.error != null)
                   Text(
-                    '检查失败：${status.error}',
+                    l10n(
+                      context,
+                      '检查失败：${status.error}',
+                      'Check failed: ${status.error}',
+                    ),
                     style: AthenaTextStyles.caption.copyWith(
                       color: colors.danger,
                     ),
                   )
                 else if (status.available) ...[
                   Text(
-                    '发现新版本 ${status.latestVersion}',
+                    l10n(
+                      context,
+                      '发现新版本 ${status.latestVersion}',
+                      'New version ${status.latestVersion} available',
+                    ),
                     style: AthenaTextStyles.bodyStrong.copyWith(
                       color: colors.textPrimary,
                     ),
@@ -552,7 +617,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                       alignment: Alignment.centerLeft,
                       child: _ActionButton(
                         key: const ValueKey('update-download'),
-                        label: _downloading ? '下载中…' : '下载更新',
+                        label: _downloading
+                            ? l10n(context, '下载中…', 'Downloading…')
+                            : l10n(context, '下载更新', 'Download update'),
                         primary: true,
                         onTap: _downloading
                             ? () {}
@@ -560,10 +627,21 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                       ),
                     )
                   else
-                    Text('更新源未提供下载地址', style: caption),
+                    Text(
+                      l10n(
+                        context,
+                        '更新源未提供下载地址',
+                        'Update feed has no download URL',
+                      ),
+                      style: caption,
+                    ),
                 ] else
                   Text(
-                    '已是最新版本 ${status.currentVersion}',
+                    l10n(
+                      context,
+                      '已是最新版本 ${status.currentVersion}',
+                      'Up to date: ${status.currentVersion}',
+                    ),
                     style: AthenaTextStyles.bodyStrong.copyWith(
                       color: colors.textPrimary,
                     ),
@@ -571,7 +649,32 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 if (_downloadPath != null) ...[
                   const SizedBox(height: AthenaSpacing.sm),
                   Text(
-                    '已下载：$_downloadPath',
+                    l10n(
+                      context,
+                      '已下载：$_downloadPath',
+                      'Downloaded: $_downloadPath',
+                    ),
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.success,
+                    ),
+                  ),
+                  const SizedBox(height: AthenaSpacing.xs),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _ActionButton(
+                      key: const ValueKey('update-open'),
+                      label: _applying
+                          ? l10n(context, '打开中…', 'Opening…')
+                          : l10n(context, '打开更新文件', 'Open update file'),
+                      primary: true,
+                      onTap: _applying ? () {} : () => unawaited(_apply()),
+                    ),
+                  ),
+                ],
+                if (_applyMessage != null) ...[
+                  const SizedBox(height: AthenaSpacing.xs),
+                  Text(
+                    _applyMessage!,
                     style: AthenaTextStyles.caption.copyWith(
                       color: colors.success,
                     ),
@@ -584,7 +687,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 children: [
                   _ActionButton(
                     key: const ValueKey('update-close'),
-                    label: '关闭',
+                    label: l10n(context, '关闭', 'Close'),
                     onTap: widget.onClose,
                   ),
                 ],
@@ -683,14 +786,18 @@ class _ProblemReportDialogState extends State<_ProblemReportDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '报告问题',
+                l10n(context, '报告问题', 'Report a problem'),
                 style: AthenaTextStyles.title.copyWith(
                   color: colors.textPrimary,
                 ),
               ),
               const SizedBox(height: AthenaSpacing.xs),
               Text(
-                '报告会保存到本地 daemon 数据目录（~/.athena/reports），不会自动上传。',
+                l10n(
+                  context,
+                  '报告会保存到本地 daemon 数据目录（~/.athena/reports），不会自动上传。',
+                  'The report is saved locally under ~/.athena/reports and is not uploaded automatically.',
+                ),
                 style: caption,
               ),
               const SizedBox(height: AthenaSpacing.md),
@@ -699,21 +806,29 @@ class _ProblemReportDialogState extends State<_ProblemReportDialog> {
                 context,
                 key: const ValueKey('report-title'),
                 controller: _title,
-                hint: '问题标题',
+                hint: l10n(context, '问题标题', 'Title'),
               ),
               const SizedBox(height: AthenaSpacing.xs),
               _panelTextField(
                 context,
                 key: const ValueKey('report-details'),
                 controller: _details,
-                hint: '复现步骤、期望结果与实际结果',
+                hint: l10n(
+                  context,
+                  '复现步骤、期望结果与实际结果',
+                  'Steps to reproduce, expected and actual result',
+                ),
                 minLines: 4,
                 maxLines: 8,
               ),
               if (_savedPath != null) ...[
                 const SizedBox(height: AthenaSpacing.sm),
                 Text(
-                  '报告已保存：$_savedPath',
+                  l10n(
+                    context,
+                    '报告已保存：$_savedPath',
+                    'Report saved: $_savedPath',
+                  ),
                   style: AthenaTextStyles.caption.copyWith(
                     color: colors.success,
                   ),
@@ -725,13 +840,15 @@ class _ProblemReportDialogState extends State<_ProblemReportDialog> {
                 children: [
                   _ActionButton(
                     key: const ValueKey('report-cancel'),
-                    label: '取消',
+                    label: l10n(context, '取消', 'Cancel'),
                     onTap: widget.onClose,
                   ),
                   const SizedBox(width: AthenaSpacing.xs),
                   _ActionButton(
                     key: const ValueKey('report-submit'),
-                    label: _busy ? '保存中…' : '保存报告',
+                    label: _busy
+                        ? l10n(context, '保存中…', 'Saving…')
+                        : l10n(context, '保存报告', 'Save report'),
                     primary: true,
                     onTap: _busy ? () {} : () => unawaited(_submit()),
                   ),
@@ -1909,7 +2026,11 @@ class _DiffPanelBody extends StatelessWidget {
         ? Padding(
             padding: const EdgeInsets.all(AthenaSpacing.lg),
             child: Text(
-              '本次会话还没有文件改动',
+              l10n(
+                context,
+                '本次会话还没有文件改动',
+                'No file changes in this session yet',
+              ),
               style: AthenaTextStyles.caption.copyWith(
                 color: colors.textTertiary,
               ),
@@ -2031,7 +2152,10 @@ class _RightPanel extends StatelessWidget {
                     ),
                   ),
                 const SizedBox(width: AthenaSpacing.xs),
-                _ActionButton(label: '关闭', onTap: onClose),
+                _ActionButton(
+                  label: l10n(context, '关闭', 'Close'),
+                  onTap: onClose,
+                ),
               ],
             ),
           ),
@@ -7199,7 +7323,13 @@ class _Composer extends StatelessWidget {
               minLines: 1,
               maxLines: 5,
               decoration: InputDecoration(
-                hintText: running ? '回合进行中，可插话或停止…' : '给 Agent 发消息…',
+                hintText: running
+                    ? l10n(
+                        context,
+                        '回合进行中，可插话或停止…',
+                        'Turn in progress: steer or stop…',
+                      )
+                    : l10n(context, '给 Agent 发消息…', 'Message the agent…'),
                 hintStyle: AthenaTextStyles.body.copyWith(
                   color: colors.textPlaceholder,
                 ),
@@ -7229,11 +7359,19 @@ class _Composer extends StatelessWidget {
           ),
           const SizedBox(width: AthenaSpacing.sm),
           if (running) ...[
-            _ActionButton(label: '插话', primary: true, onTap: onSend),
+            _ActionButton(
+              label: l10n(context, '插话', 'Steer'),
+              primary: true,
+              onTap: onSend,
+            ),
             const SizedBox(width: AthenaSpacing.xs),
-            _ActionButton(label: '停止', onTap: onStop),
+            _ActionButton(label: l10n(context, '停止', 'Stop'), onTap: onStop),
           ] else
-            _ActionButton(label: '发送', primary: true, onTap: onSend),
+            _ActionButton(
+              label: l10n(context, '发送', 'Send'),
+              primary: true,
+              onTap: onSend,
+            ),
         ],
       ),
     );

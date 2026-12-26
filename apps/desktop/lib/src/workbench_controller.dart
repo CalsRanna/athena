@@ -899,6 +899,16 @@ class WorkbenchController extends ChangeNotifier {
     );
   }
 
+  /// 用系统默认方式打开下载好的更新文件。
+  Future<UpdateApplyResult> applyUpdate(String path) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.updateApply,
+      UpdateApplyParams(path: path).toJson(),
+    );
+    return UpdateApplyResult.fromJson(jsonValueMap(result, r'$.updateApply'));
+  }
+
   /// 检查是否有新版本可用。
   Future<UpdateStatus> checkForUpdates() async {
     if (!isConnected) throw StateError('未连接 daemon');
