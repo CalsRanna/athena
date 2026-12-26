@@ -11,6 +11,7 @@ import '../thread/thread_patch.dart';
 import '../thread/tool_types.dart';
 import '../thread/user_content.dart';
 import 'json.dart';
+import 'workflow_contract.dart';
 
 /// 已移植的 agent host 方法名。
 abstract final class HostMethods {
@@ -44,6 +45,15 @@ abstract final class HostMethods {
   static const String routinesUpdate = 'routines.update';
   static const String routinesDelete = 'routines.delete';
   static const String routinesRun = 'routines.run';
+
+  // 自动化：工作流。
+  static const String workflowsList = 'workflows.list';
+  static const String workflowsCreate = 'workflows.create';
+  static const String workflowsUpdate = 'workflows.update';
+  static const String workflowsDelete = 'workflows.delete';
+  static const String workflowsRunsList = 'workflows.runs.list';
+  static const String workflowsRun = 'workflows.run';
+  static const String workflowsApprove = 'workflows.approve';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。
@@ -105,6 +115,10 @@ sealed class HostEvent {
           sessionId: jsonString(json, 'sessionId'),
           rev: jsonIntOrNull(json, 'rev'),
           prepared: json['prepared'] == true ? true : null,
+        );
+      case 'workflow.run':
+        return WorkflowRunEvent(
+          run: WorkflowRun.fromJson(jsonMap(json, 'run')),
         );
       default:
         final type = json['type'];
@@ -168,6 +182,19 @@ final class SessionRemovedEvent extends HostEvent {
     ...withOptional({}, 'rev', rev),
     if (prepared == true) 'prepared': true,
   };
+}
+
+/// 工作流运行状态变化。
+final class WorkflowRunEvent extends HostEvent {
+  const WorkflowRunEvent({required this.run});
+
+  final WorkflowRun run;
+
+  @override
+  String get type => 'workflow.run';
+
+  @override
+  JsonMap toJson() => {'type': type, 'run': run.toJson()};
 }
 
 /// 尚未移植的事件：保留原始 JSON，客户端可以安全忽略。

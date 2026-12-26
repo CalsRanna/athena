@@ -91,6 +91,7 @@ void main() {
         },
       ),
       routineStorePath: '${routineDir.path}/routines.json',
+      workflowStorePath: '${routineDir.path}/workflows.json',
     );
   });
 

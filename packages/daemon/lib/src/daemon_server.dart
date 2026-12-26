@@ -7,6 +7,7 @@ import 'package:athena_agent_host/athena_agent_host.dart';
 import 'package:athena_core/athena_core.dart';
 
 import 'routines.dart';
+import 'workflows.dart';
 
 /// 本地 daemon：承载 [AgentHost]，经 WebSocket 提供 port-rpc 接口。
 ///
@@ -20,6 +21,7 @@ class DaemonServer {
     required this._agentHost,
     required this._ownsHost,
     required this._routines,
+    required this._workflows,
   });
 
   static Future<DaemonServer> start({
@@ -29,6 +31,8 @@ class DaemonServer {
     AgentHost? agentHost,
     RoutineScheduler? routines,
     String? routineStorePath,
+    WorkflowEngine? workflows,
+    String? workflowStorePath,
   }) async {
     final http = await HttpServer.bind(host, port);
     final resolvedHost = agentHost ?? AgentHost();
@@ -37,6 +41,11 @@ class DaemonServer {
         RoutineScheduler(host: resolvedHost, storePath: routineStorePath);
     await scheduler.load();
     scheduler.start();
+    final engine =
+        workflows ??
+        WorkflowEngine(host: resolvedHost, storePath: workflowStorePath);
+    await engine.load();
+    engine.start();
     final server = DaemonServer._(
       http: http,
       host: host,
@@ -44,9 +53,13 @@ class DaemonServer {
       agentHost: resolvedHost,
       ownsHost: agentHost == null,
       routines: scheduler,
+      workflows: engine,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
+    );
+    server._workflowSubscription = engine.updates.listen(
+      (run) => server._broadcast(WorkflowRunEvent(run: run)),
     );
     server._httpSubscription = server._http.listen(
       server._handleHttp,
@@ -62,7 +75,9 @@ class DaemonServer {
   final AgentHost _agentHost;
   final bool _ownsHost;
   final RoutineScheduler _routines;
+  final WorkflowEngine _workflows;
   late final StreamSubscription<HostEvent> _eventsSubscription;
+  late final StreamSubscription<WorkflowRun> _workflowSubscription;
   late final StreamSubscription<HttpRequest> _httpSubscription;
   final Set<WebSocket> _sockets = {};
   bool _closed = false;
@@ -76,6 +91,8 @@ class DaemonServer {
   AgentHost get agentHost => _agentHost;
 
   RoutineScheduler get routines => _routines;
+
+  WorkflowEngine get workflows => _workflows;
 
   Uri get wsUri => Uri(scheme: 'ws', host: _host, port: port, path: '/ws');
 
@@ -287,6 +304,38 @@ class DaemonServer {
           RoutineIdParams.fromJson(params).id,
         );
         return summary.toJson();
+      case HostMethods.workflowsList:
+        return _workflows
+            .listDefinitions()
+            .map((definition) => definition.toJson())
+            .toList();
+      case HostMethods.workflowsCreate:
+        final definition = await _workflows.create(
+          WorkflowCreateParams.fromJson(params),
+        );
+        return definition.toJson();
+      case HostMethods.workflowsUpdate:
+        final definition = await _workflows.update(
+          WorkflowUpdateParams.fromJson(params),
+        );
+        return definition.toJson();
+      case HostMethods.workflowsDelete:
+        await _workflows.delete(WorkflowIdParams.fromJson(params).id);
+        return null;
+      case HostMethods.workflowsRunsList:
+        return _workflows.listRuns().map((run) => run.toJson()).toList();
+      case HostMethods.workflowsRun:
+        final run = await _workflows.runWorkflow(
+          WorkflowRunParams.fromJson(params).workflowId,
+        );
+        return run.toJson();
+      case HostMethods.workflowsApprove:
+        final parsed = WorkflowApproveParams.fromJson(params);
+        final run = await _workflows.approve(
+          parsed.runId,
+          approved: parsed.approved,
+        );
+        return run.toJson();
       default:
         throw HostException(
           PortErrorCode.unknownMethod,
@@ -315,6 +364,8 @@ class DaemonServer {
     if (_closed) return;
     _closed = true;
     await _routines.close();
+    await _workflows.close();
+    await _workflowSubscription.cancel();
     await _eventsSubscription.cancel();
     for (final socket in _sockets.toList(growable: false)) {
       try {

@@ -6,3 +6,4 @@ library;
 export 'src/daemon_server.dart';
 export 'src/discovery.dart';
 export 'src/routines.dart';
+export 'src/workflows.dart';
