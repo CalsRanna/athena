@@ -17,6 +17,14 @@ Future<String?> _defaultProjectPicker() => getDirectoryPath();
 
 enum WorkbenchConnectionState { connecting, connected, error }
 
+/// 应用内通知：后台会话等待授权或完成时提示用户。
+class WorkbenchNoticeItem {
+  const WorkbenchNoticeItem({required this.sessionId, required this.message});
+
+  final String sessionId;
+  final String message;
+}
+
 /// 工作台中的一个窗格：展示一个会话，或等待新会话。
 class WorkbenchPane {
   WorkbenchPane({required this.key});
@@ -53,6 +61,9 @@ class WorkbenchController extends ChangeNotifier {
   String selectedAgentId = '';
   String? selectedProjectPath;
   List<SessionSummary> sessions = const [];
+
+  /// 最新一条应用内通知；没有时为 null。
+  WorkbenchNoticeItem? notice;
 
   /// 分屏窗格；始终至少有一个。
   final List<WorkbenchPane> panes = [WorkbenchPane(key: 'p1')];
@@ -440,10 +451,58 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  /// 关闭当前通知。
+  void dismissNotice() {
+    if (notice == null) return;
+    notice = null;
+    notifyListeners();
+  }
+
+  /// 打开通知对应的会话并关闭通知。
+  Future<void> openNotice() async {
+    final current = notice;
+    if (current == null) return;
+    notice = null;
+    notifyListeners();
+    await selectSession(current.sessionId);
+  }
+
+  void _maybeNotify(SessionSummary summary, SessionSummary? previous) {
+    if (previous == null) return;
+    if (summary.id == activePane.sessionId) return;
+    final title = summary.title ?? '新会话';
+    final waitingForPermission =
+        summary.attention == SessionAttention.permission &&
+        previous.attention != SessionAttention.permission;
+    final justFinished =
+        previous.status == SessionStatus.running &&
+        summary.status == SessionStatus.ready &&
+        summary.attention != SessionAttention.permission;
+    if (waitingForPermission) {
+      notice = WorkbenchNoticeItem(
+        sessionId: summary.id,
+        message: '「$title」等待你的授权',
+      );
+    } else if (justFinished) {
+      notice = WorkbenchNoticeItem(
+        sessionId: summary.id,
+        message: '「$title」已完成',
+      );
+    }
+  }
+
   void _onEvent(HostEvent event) {
     switch (event) {
       case SessionSummaryEvent(:final summary):
+        SessionSummary? previous;
+        for (final item in sessions) {
+          if (item.id == summary.id) {
+            previous = item;
+            break;
+          }
+        }
         _upsertSummary(summary);
+        _maybeNotify(summary, previous);
         notifyListeners();
       case SessionPatchesEvent(:final batch):
         final pane = _paneForSession(batch.sessionId);
@@ -461,6 +520,7 @@ class WorkbenchController extends ChangeNotifier {
           for (final summary in sessions)
             if (summary.id != sessionId) summary,
         ];
+        if (notice?.sessionId == sessionId) notice = null;
         for (final pane in panes) {
           if (pane.sessionId == sessionId) {
             pane.sessionId = null;

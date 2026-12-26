@@ -172,6 +172,16 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
             child: Stack(
               children: [
                 Positioned.fill(child: scaffold),
+                if (connected && _controller.notice != null)
+                  Positioned(
+                    right: AthenaSpacing.xl,
+                    bottom: AthenaSpacing.xl,
+                    child: _NoticeToast(
+                      notice: _controller.notice!,
+                      onOpen: () => unawaited(_controller.openNotice()),
+                      onDismiss: _controller.dismissNotice,
+                    ),
+                  ),
                 if (_showPalette && connected)
                   Positioned.fill(
                     child: _CommandPalette(
@@ -187,6 +197,66 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _NoticeToast extends StatelessWidget {
+  const _NoticeToast({
+    required this.notice,
+    required this.onOpen,
+    required this.onDismiss,
+  });
+
+  final WorkbenchNoticeItem notice;
+  final VoidCallback onOpen;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.lg);
+    return Material(
+      color: colors.bgSurface,
+      borderRadius: radius,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 360),
+        padding: const EdgeInsets.all(AthenaSpacing.md),
+        decoration: BoxDecoration(
+          color: colors.bgSurface,
+          borderRadius: radius,
+          border: Border.all(
+            color: colors.borderStrong,
+            width: AthenaSize.borderWidth,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '通知',
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textTertiary,
+              ),
+            ),
+            const SizedBox(height: AthenaSpacing.xs),
+            Text(
+              notice.message,
+              style: AthenaTextStyles.body.copyWith(color: colors.textPrimary),
+            ),
+            const SizedBox(height: AthenaSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                _ActionButton(label: '关闭', onTap: onDismiss),
+                const SizedBox(width: AthenaSpacing.xs),
+                _ActionButton(label: '查看', primary: true, onTap: onOpen),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

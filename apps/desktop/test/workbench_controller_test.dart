@@ -62,6 +62,8 @@ SessionSummary _summary({
   String id = 's1',
   String? title,
   SessionStatus status = SessionStatus.ready,
+  SessionAttention attention = SessionAttention.none,
+  int permissionCount = 0,
 }) => SessionSummary(
   id: id,
   agentId: 'fake',
@@ -69,8 +71,8 @@ SessionSummary _summary({
   scratch: false,
   title: title,
   status: status,
-  attention: SessionAttention.none,
-  permissionCount: 0,
+  attention: attention,
+  permissionCount: permissionCount,
   createdAt: 1,
   updatedAt: 1,
   parentId: null,
@@ -494,6 +496,86 @@ void main() {
       expect(controller.selectedSessionId, 's2');
     },
   );
+
+  test('notifies for background sessions waiting or finished', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => [
+      _summary(id: 's1', title: 'first').toJson(),
+      _summary(id: 's2', title: 'second').toJson(),
+    ];
+    connection.handlers[HostMethods.sessionsOpen] = (params) =>
+        _snapshot(id: (params! as Map)['sessionId'] as String).toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(controller.selectedSessionId, 's2');
+
+    // 活动会话的状态变化不打扰。
+    for (final status in [SessionStatus.running, SessionStatus.ready]) {
+      connection.emit(
+        SessionSummaryEvent(
+          summary: _summary(id: 's2', title: 'second', status: status),
+        ),
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.notice, isNull);
+
+    // 后台会话运行结束后通知。
+    connection.emit(
+      SessionSummaryEvent(
+        summary: _summary(
+          id: 's1',
+          title: 'first',
+          status: SessionStatus.running,
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.notice, isNull);
+    connection.emit(
+      SessionSummaryEvent(
+        summary: _summary(id: 's1', title: 'first'),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.notice?.sessionId, 's1');
+    expect(controller.notice?.message, contains('已完成'));
+
+    // 查看通知会切换到对应会话并清除通知。
+    await controller.openNotice();
+    expect(controller.notice, isNull);
+    expect(controller.selectedSessionId, 's1');
+
+    // 后台会话等待授权时通知。
+    connection.emit(
+      SessionSummaryEvent(
+        summary: _summary(
+          id: 's2',
+          title: 'second',
+          status: SessionStatus.running,
+        ),
+      ),
+    );
+    connection.emit(
+      SessionSummaryEvent(
+        summary: _summary(
+          id: 's2',
+          title: 'second',
+          status: SessionStatus.awaitingPermission,
+          attention: SessionAttention.permission,
+          permissionCount: 1,
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.notice?.sessionId, 's2');
+    expect(controller.notice?.message, contains('等待你的授权'));
+
+    controller.dismissNotice();
+    expect(controller.notice, isNull);
+  });
 
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
