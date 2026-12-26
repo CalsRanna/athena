@@ -23,7 +23,8 @@ enum _PanelTab {
   git('Git', 'Git'),
   search('搜索', '搜索'),
   terminal('终端', '终端'),
-  ask('问答', '旁路问答');
+  ask('问答', '旁路问答'),
+  routines('任务', '定时任务');
 
   const _PanelTab(this.label, this.title);
 
@@ -1583,21 +1584,18 @@ class _RightPanel extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final item in _PanelTab.values) ...[
-                    _ActionButton(
-                      key: ValueKey('panel-tab-${item.name}'),
-                      label: item.label,
-                      primary: item == tab,
-                      onTap: () => onSelectTab(item),
-                    ),
-                    const SizedBox(width: AthenaSpacing.xs),
-                  ],
-                ],
-              ),
+            child: Wrap(
+              spacing: AthenaSpacing.xs,
+              runSpacing: AthenaSpacing.xs,
+              children: [
+                for (final item in _PanelTab.values)
+                  _ActionButton(
+                    key: ValueKey('panel-tab-${item.name}'),
+                    label: item.label,
+                    primary: item == tab,
+                    onTap: () => onSelectTab(item),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: AthenaSpacing.sm),
@@ -1624,7 +1622,435 @@ class _RightPanel extends StatelessWidget {
                 key: ValueKey('ask-$sessionId'),
                 controller: controller,
               ),
+              _PanelTab.routines => _RoutinesPanel(
+                key: const ValueKey('routines'),
+                controller: controller,
+              ),
             },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+TextField _panelTextField(
+  BuildContext context, {
+  Key? key,
+  required TextEditingController controller,
+  required String hint,
+  int minLines = 1,
+  int maxLines = 1,
+  void Function(String)? onSubmitted,
+}) {
+  final colors = context.colors;
+  return TextField(
+    key: key,
+    controller: controller,
+    minLines: minLines,
+    maxLines: maxLines,
+    onSubmitted: onSubmitted,
+    style: AthenaTextStyles.body.copyWith(color: colors.textPrimary),
+    cursorColor: colors.accent,
+    decoration: InputDecoration(
+      hintText: hint,
+      hintStyle: AthenaTextStyles.body.copyWith(color: colors.textPlaceholder),
+      filled: true,
+      fillColor: colors.bgSurface,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AthenaSpacing.sm,
+        vertical: AthenaSpacing.sm,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AthenaRadius.md),
+        borderSide: BorderSide(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AthenaRadius.md),
+        borderSide: BorderSide(
+          color: colors.controlOn,
+          width: AthenaSize.borderWidthFocus,
+        ),
+      ),
+    ),
+  );
+}
+
+String _routineScheduleLabel(RoutineSchedule schedule) =>
+    switch (schedule.kind) {
+      RoutineScheduleKind.once => '一次性 ${schedule.at ?? ''}',
+      RoutineScheduleKind.every => '每隔 ${schedule.minutes ?? 0} 分钟',
+      RoutineScheduleKind.weekly =>
+        '每周 ${(schedule.days ?? const []).map(_weekdayLabel).join('、')} '
+            '${schedule.time ?? ''}',
+    };
+
+String _weekdayLabel(int day) =>
+    const ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day.clamp(0, 6)];
+
+String _formatDateTime(int millis) {
+  final date = DateTime.fromMillisecondsSinceEpoch(millis);
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(date.month)}-${two(date.day)} '
+      '${two(date.hour)}:${two(date.minute)}';
+}
+
+class _RoutinesPanel extends StatefulWidget {
+  const _RoutinesPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_RoutinesPanel> createState() => _RoutinesPanelState();
+}
+
+class _RoutinesPanelState extends State<_RoutinesPanel> {
+  final TextEditingController _name = TextEditingController();
+  final TextEditingController _prompt = TextEditingController();
+  final TextEditingController _minutes = TextEditingController(text: '30');
+  List<Routine> _routines = const [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  String? _agentId;
+
+  @override
+  void initState() {
+    super.initState();
+    _agentId = widget.controller.selectedAgentId.isEmpty
+        ? null
+        : widget.controller.selectedAgentId;
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _prompt.dispose();
+    _minutes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final routines = await widget.controller.listRoutines();
+      if (!mounted) return;
+      setState(() {
+        _routines = routines;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _guard(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      final routines = await widget.controller.listRoutines();
+      if (!mounted) return;
+      setState(() {
+        _routines = routines;
+        _loading = false;
+        _busy = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _busy = false;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _create() async {
+    final name = _name.text.trim();
+    final prompt = _prompt.text.trim();
+    final minutes = int.tryParse(_minutes.text.trim());
+    if (name.isEmpty || prompt.isEmpty) {
+      setState(() => _error = '请填写任务名称和提示词');
+      return;
+    }
+    if (minutes == null || minutes < 5 || minutes > 720) {
+      setState(() => _error = '间隔需要在 5 到 720 分钟之间');
+      return;
+    }
+    final agents = [
+      for (final agent in widget.controller.agents)
+        if (agent.available) agent,
+    ];
+    final preferred = widget.controller.selectedAgentId;
+    final agentId =
+        _agentId ??
+        (preferred.isNotEmpty
+            ? preferred
+            : (agents.isNotEmpty ? agents.first.id : 'fake'));
+    await _guard(() async {
+      await widget.controller.createRoutine(
+        RoutineCreateParams(
+          name: name,
+          prompt: prompt,
+          schedule: RoutineSchedule.every(minutes: minutes),
+          agentId: agentId,
+          projectPath: widget.controller.selectedProjectPath,
+        ),
+      );
+      if (mounted) {
+        _name.clear();
+        _prompt.clear();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final agents = [
+      for (final agent in widget.controller.agents)
+        if (agent.available) agent,
+    ];
+    final preferred = widget.controller.selectedAgentId;
+    final selectedAgent =
+        _agentId ??
+        (preferred.isNotEmpty
+            ? preferred
+            : (agents.isNotEmpty ? agents.first.id : 'fake'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '定时任务',
+                      style: AthenaTextStyles.bodyStrong.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  _ActionButton(
+                    key: const ValueKey('routines-refresh'),
+                    label: '刷新',
+                    onTap: () => unawaited(_refresh()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              if (_loading && _routines.isEmpty)
+                const _PanelHint(text: '正在读取…')
+              else if (_routines.isEmpty)
+                const _PanelHint(text: '还没有定时任务')
+              else
+                for (final routine in _routines)
+                  _RoutineCard(
+                    key: ValueKey('routine-${routine.id}'),
+                    routine: routine,
+                    busy: _busy,
+                    onToggle: () => unawaited(
+                      _guard(
+                        () => widget.controller.updateRoutine(
+                          RoutineUpdateParams(
+                            id: routine.id,
+                            enabled: !routine.enabled,
+                          ),
+                        ),
+                      ),
+                    ),
+                    onRun: () => unawaited(
+                      _guard(() async {
+                        await widget.controller.runRoutine(routine.id);
+                      }),
+                    ),
+                    onDelete: () => unawaited(
+                      _guard(() => widget.controller.deleteRoutine(routine.id)),
+                    ),
+                  ),
+              const SizedBox(height: AthenaSpacing.lg),
+              Text(
+                '新建任务',
+                style: AthenaTextStyles.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              _panelTextField(
+                context,
+                key: const ValueKey('routine-name'),
+                controller: _name,
+                hint: '任务名称',
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              _panelTextField(
+                context,
+                key: const ValueKey('routine-prompt'),
+                controller: _prompt,
+                hint: '每次运行时发送给 Agent 的提示词',
+                minLines: 2,
+                maxLines: 4,
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              _panelTextField(
+                context,
+                key: const ValueKey('routine-minutes'),
+                controller: _minutes,
+                hint: '间隔分钟（5–720）',
+              ),
+              if (agents.isNotEmpty) ...[
+                const SizedBox(height: AthenaSpacing.sm),
+                Wrap(
+                  spacing: AthenaSpacing.xs,
+                  runSpacing: AthenaSpacing.xs,
+                  children: [
+                    for (final agent in agents)
+                      _AgentChip(
+                        label: agent.name,
+                        selected: agent.id == selectedAgent,
+                        onTap: () => setState(() => _agentId = agent.id),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: AthenaSpacing.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: _ActionButton(
+                  key: const ValueKey('routine-create'),
+                  label: _busy ? '保存中…' : '创建任务',
+                  primary: true,
+                  onTap: () => unawaited(_create()),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RoutineCard extends StatelessWidget {
+  const _RoutineCard({
+    super.key,
+    required this.routine,
+    required this.busy,
+    required this.onToggle,
+    required this.onRun,
+    required this.onDelete,
+  });
+
+  final Routine routine;
+  final bool busy;
+  final VoidCallback onToggle;
+  final VoidCallback onRun;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textTertiary,
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: AthenaSpacing.md),
+      padding: const EdgeInsets.all(AthenaSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        border: Border.all(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  routine.name,
+                  style: AthenaTextStyles.bodyStrong.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                routine.enabled ? '已启用' : '已停用',
+                style: AthenaTextStyles.caption.copyWith(
+                  color: routine.enabled ? colors.success : colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          Text(
+            '计划：${_routineScheduleLabel(routine.schedule)}',
+            style: AthenaTextStyles.caption.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          if (routine.projectPath != null)
+            Text(
+              '目录：${routine.projectPath}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: caption,
+            ),
+          if (routine.nextRunAt != null)
+            Text('下次运行：${_formatDateTime(routine.nextRunAt!)}', style: caption),
+          if (routine.lastRunAt != null)
+            Text('上次运行：${_formatDateTime(routine.lastRunAt!)}', style: caption),
+          if (routine.lastError != null)
+            Text(
+              '错误：${routine.lastError}',
+              style: AthenaTextStyles.caption.copyWith(color: colors.danger),
+            ),
+          const SizedBox(height: AthenaSpacing.sm),
+          Wrap(
+            spacing: AthenaSpacing.xs,
+            runSpacing: AthenaSpacing.xs,
+            children: [
+              _ActionButton(
+                key: ValueKey('routine-toggle-${routine.id}'),
+                label: routine.enabled ? '停用' : '启用',
+                onTap: busy ? () {} : onToggle,
+              ),
+              _ActionButton(
+                key: ValueKey('routine-run-${routine.id}'),
+                label: '立即运行',
+                primary: true,
+                onTap: busy ? () {} : onRun,
+              ),
+              _ActionButton(
+                key: ValueKey('routine-delete-${routine.id}'),
+                label: '删除',
+                onTap: busy ? () {} : onDelete,
+              ),
+            ],
           ),
         ],
       ),

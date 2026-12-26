@@ -706,6 +706,67 @@ void main() {
     expect(side.answer, 'because');
   });
 
+  test('manages routines through the daemon', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    final routine = Routine(
+      id: 'r-1',
+      name: '巡检',
+      prompt: '检查仓库',
+      schedule: const RoutineSchedule.every(minutes: 15),
+      agentId: 'fake',
+      projectPath: null,
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+      lastRunAt: null,
+      nextRunAt: 1000,
+      lastError: null,
+    );
+    connection.handlers[HostMethods.routinesList] = (_) => [routine.toJson()];
+    connection.handlers[HostMethods.routinesCreate] = (params) {
+      expect((params! as Map)['name'], '巡检');
+      return routine.toJson();
+    };
+    connection.handlers[HostMethods.routinesUpdate] = (params) {
+      final map = params! as Map;
+      expect(map['id'], 'r-1');
+      expect(map['enabled'], isFalse);
+      return routine.copyWith(enabled: false, updatedAt: 2).toJson();
+    };
+    connection.handlers[HostMethods.routinesDelete] = (_) => null;
+    connection.handlers[HostMethods.routinesRun] = (_) =>
+        _summary(id: 's9', title: '巡检').toJson();
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect((await controller.listRoutines()).single.id, 'r-1');
+    final created = await controller.createRoutine(
+      const RoutineCreateParams(
+        name: '巡检',
+        prompt: '检查仓库',
+        schedule: RoutineSchedule.every(minutes: 15),
+        agentId: 'fake',
+      ),
+    );
+    expect(created.id, 'r-1');
+    final updated = await controller.updateRoutine(
+      const RoutineUpdateParams(id: 'r-1', enabled: false),
+    );
+    expect(updated.enabled, isFalse);
+    final summary = await controller.runRoutine('r-1');
+    expect(summary.id, 's9');
+    expect(controller.sessions.any((item) => item.id == 's9'), isTrue);
+    await controller.deleteRoutine('r-1');
+    expect(
+      connection.requests.where(
+        (request) => request.$1 == HostMethods.routinesDelete,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

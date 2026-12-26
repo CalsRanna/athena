@@ -367,6 +367,63 @@ class WorkbenchController extends ChangeNotifier {
     return SideQuestionResult.fromJson(jsonValueMap(result, r'$.sideQuestion'));
   }
 
+  /// 列出所有定时任务。
+  Future<List<Routine>> listRoutines() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.routinesList,
+      const {},
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        Routine.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 创建定时任务。
+  Future<Routine> createRoutine(RoutineCreateParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.routinesCreate,
+      params.toJson(),
+    );
+    return Routine.fromJson(jsonValueMap(result, r'$.routinesCreate'));
+  }
+
+  /// 修改定时任务。
+  Future<Routine> updateRoutine(RoutineUpdateParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.routinesUpdate,
+      params.toJson(),
+    );
+    return Routine.fromJson(jsonValueMap(result, r'$.routinesUpdate'));
+  }
+
+  /// 删除定时任务。
+  Future<void> deleteRoutine(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    await _connection.request(
+      HostMethods.routinesDelete,
+      RoutineIdParams(id: id).toJson(),
+    );
+  }
+
+  /// 立即运行一次定时任务，返回它创建的会话摘要。
+  Future<SessionSummary> runRoutine(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.routinesRun,
+      RoutineIdParams(id: id).toJson(),
+    );
+    final summary = SessionSummary.fromJson(
+      jsonValueMap(result, r'$.routinesRun'),
+    );
+    _upsertSummary(summary);
+    notifyListeners();
+    return summary;
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;
