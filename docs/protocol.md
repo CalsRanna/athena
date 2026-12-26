@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 33 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 46 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -33,7 +33,9 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `sessions.cancel`、`permissions.respond`、`sessions.sideQuestion`、`files.list`、`files.read`、
   `files.write`、`files.search`、`git.status`、`git.diff`、`git.pr`、`terminal.run`；
   `routines.list/create/update/delete/run`、`workflows.list/create/update/delete`、
-  `workflows.runs.list`、`workflows.run`、`workflows.approve`、`usage.summary`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `workflows.runs.list`、`workflows.run`、`workflows.approve`、`usage.summary`；
+  `artifacts.list/create/get/update/revert/delete`、`artifacts.export/publish/unpublish`、
+  `artifacts.comments.list/add/resolve`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -102,6 +104,23 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - `usage.summary`：聚合全部会话 `TurnEndEntry.usage` 的 token、缓存、费用与工具调用数；
   驱动通过 `DriverUsage` 事件上报用量（Claude Code 解析 `result` 的 `modelUsage` 与
   `total_cost_usd`，Fake Agent 上报固定模型用量），未上报费用的会话不计入 `costUsd`。
+
+### Artifacts 方法
+
+- 制品与评论持久化在 `<athenaHome>/artifacts.json`，支持四种类型：`document`（内容
+  `{markdown}`）、`web`（`{html}`）、`slides`（`{slides: [{title, bullets, notes?}]}`）、
+  `canvas`（`{svg}`）。
+- `artifacts.create` 创建版本 1；`artifacts.update` 每次追加新版本；`artifacts.revert`
+  把指定历史版本内容复制为新的当前版本（不改写历史）；`artifacts.delete` 同时删除评论。
+- 评论带 `anchor`（如 `slide-2`、`overall`）与 `version`；`artifacts.comments.resolve` 标记已解决。
+- `artifacts.export`（`format`: `pptx` / `docx` / `html`）把结果写到 `<athenaHome>/exports/`，
+  返回文件名、路径与字节数。PPTX/DOCX 为不压缩 ZIP 封装的最小 Open XML 文档
+  （幻灯片含标题与要点文本框，文档把 Markdown 标题/列表/段落转为 WordprocessingML）；
+  `html` 导出与发布共用同一套独立 HTML 渲染。
+- `artifacts.publish` 将指定版本渲染为静态 HTML 写入 `<athenaHome>/published/<id>.html`，
+  返回 `http://<host>:<port>/p/<id>`；daemon 的 `GET /p/<id>` 无需 token 直接返回页面；
+  取消发布删除该文件并清除发布标记。发布不会随 `artifacts.update` 自动更新，
+  需重新发布（`Artifact.published` 仅在发布版本等于当前版本时为 true）。
 
 ### 插话、分叉与子会话
 

@@ -36,7 +36,7 @@
 |---|---|---|---|
 | 可视化工作流 | `src/renderer/src/features/workflows` | `daemon`、`apps/desktop` | 已对齐 |
 | Routines | `src/daemon`、`src/agent-host` | `daemon`、`apps/desktop` | 进行中 |
-| Artifacts 预览、批注与导出 | `src/main/artifacts`、`src/renderer/src/viewers` | 待定 | 未开始 |
+| Artifacts 预览、批注与导出 | `src/main/artifacts`、`src/renderer/src/viewers` | `daemon`、`apps/desktop` | 已对齐 |
 | 用量与费用 | `src/shared/account-*` | `core`、`apps/desktop` | 进行中 |
 
 ## 扩展与工具

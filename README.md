@@ -109,8 +109,9 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
 - **Routines 定时任务**：daemon 按 JSON 持久化定时任务（支持一次性 / 间隔 / 每周计划），到期自动以任务名创建会话并发送提示词；桌面面板可创建间隔任务、启停、立即运行、删除；
 - **可视化工作流**：面板「流程」标签用步骤卡片展示流程，步骤可标记「人工审核」；运行后依次自动创建会话发送各步骤提示词，实时推送运行状态；遇人工审核节点暂停，审核通过继续下一步、驳回则取消；可打开步骤对应会话；
 - **用量与费用**：「用量」标签汇总会话数、回合数、工具调用、输入/输出 tokens、缓存读写与费用，并给出按模型明细；Claude Code 从 `result` 事件读取 `modelUsage`/`total_cost_usd`，测试用 Fake Agent 也会上报；
+- **Artifacts 制品**：「制品」标签创建文档（Markdown）、网页（HTML）、幻灯片（`# 标题` / `- 要点` 大纲）与画布（SVG），预览内容、编辑并保存为新版本、还原历史版本；支持带锚点（如 `slide-2`）的评论及解决；导出文档为 DOCX、幻灯片为 PPTX、其余为 HTML；可一键发布为 daemon 托管的静态 HTML 页面（`/p/<id>`）并取消发布；
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
 M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查）。
-M4 已完成：可视化工作流（含人工审核节点）、Routines 定时任务、用量与费用汇总。下一步 M5 Artifacts，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M5 已完成：版本化 Artifacts（文档/网页/幻灯片/画布）、评论锚点、DOCX/PPTX/HTML 导出与发布服务。下一步 M6 扩展生态，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
