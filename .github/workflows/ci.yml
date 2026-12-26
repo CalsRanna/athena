@@ -39,6 +39,14 @@ jobs:
         working-directory: tools/fake_agent
         run: dart test
 
+      - name: Test (packages/agent_host)
+        working-directory: packages/agent_host
+        run: dart test
+
+      - name: Test (packages/daemon)
+        working-directory: packages/daemon
+        run: dart test
+
       - name: Test (packages/core)
         working-directory: packages/core
         run: dart test

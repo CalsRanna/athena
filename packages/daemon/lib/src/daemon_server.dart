@@ -1,0 +1,240 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:athena_agent_host/athena_agent_host.dart';
+import 'package:athena_core/athena_core.dart';
+
+/// 本地 daemon：承载 [AgentHost]，经 WebSocket 提供 port-rpc 接口。
+///
+/// 连接地址为 `ws://<host>:<port>/ws`，需要 `Authorization: Bearer <token>` 请求头。
+/// 只移植了 M0 需要的会话方法；事件广播给所有已连接客户端。
+class DaemonServer {
+  DaemonServer._({
+    required this._http,
+    required this._host,
+    required this._token,
+    required this._agentHost,
+    required this._ownsHost,
+  });
+
+  static Future<DaemonServer> start({
+    String host = '127.0.0.1',
+    int port = 0,
+    String? token,
+    AgentHost? agentHost,
+  }) async {
+    final http = await HttpServer.bind(host, port);
+    final server = DaemonServer._(
+      http: http,
+      host: host,
+      token: token ?? generateDaemonToken(),
+      agentHost: agentHost ?? AgentHost(),
+      ownsHost: agentHost == null,
+    );
+    server._eventsSubscription = server._agentHost.events.listen(
+      server._broadcast,
+    );
+    server._httpSubscription = server._http.listen(
+      server._handleHttp,
+      onError: (Object _) {},
+      cancelOnError: false,
+    );
+    return server;
+  }
+
+  final HttpServer _http;
+  final String _host;
+  final String _token;
+  final AgentHost _agentHost;
+  final bool _ownsHost;
+  late final StreamSubscription<HostEvent> _eventsSubscription;
+  late final StreamSubscription<HttpRequest> _httpSubscription;
+  final Set<WebSocket> _sockets = {};
+  bool _closed = false;
+
+  String get host => _host;
+
+  int get port => _http.port;
+
+  String get token => _token;
+
+  AgentHost get agentHost => _agentHost;
+
+  Uri get wsUri => Uri(scheme: 'ws', host: _host, port: port, path: '/ws');
+
+  Future<void> _handleHttp(HttpRequest request) async {
+    if (_closed) {
+      await request.response.close();
+      return;
+    }
+    if (request.uri.path != '/ws') {
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+      return;
+    }
+    final authorization = request.headers.value(
+      HttpHeaders.authorizationHeader,
+    );
+    if (authorization != 'Bearer $_token') {
+      request.response.statusCode = HttpStatus.unauthorized;
+      await request.response.close();
+      return;
+    }
+    if (!WebSocketTransformer.isUpgradeRequest(request)) {
+      request.response.statusCode = HttpStatus.badRequest;
+      await request.response.close();
+      return;
+    }
+    final WebSocket socket;
+    try {
+      socket = await WebSocketTransformer.upgrade(request);
+    } on Object {
+      return;
+    }
+    if (_closed) {
+      await socket.close();
+      return;
+    }
+    _sockets.add(socket);
+    socket.listen(
+      (Object? data) => _handleMessage(socket, data),
+      onDone: () => _sockets.remove(socket),
+      onError: (Object _) => _sockets.remove(socket),
+      cancelOnError: true,
+    );
+  }
+
+  void _handleMessage(WebSocket socket, Object? data) {
+    if (data is! String) return;
+    final ToPortMessage message;
+    try {
+      message = ToPortMessage.decode(jsonDecode(data));
+    } on Object {
+      return;
+    }
+    switch (message) {
+      case PortRequest(:final id, :final method, :final params):
+        _handleRequest(socket, id, method, params);
+      case PortNotify():
+        break;
+    }
+  }
+
+  void _handleRequest(
+    WebSocket socket,
+    int id,
+    String method,
+    Object? rawParams,
+  ) {
+    FromPortMessage response;
+    try {
+      final params = rawParams == null
+          ? const <String, Object?>{}
+          : jsonValueMap(rawParams, r'$.params');
+      response = PortResponse(id: id, result: _dispatch(method, params));
+    } on HostException catch (error) {
+      response = PortErrorResponse(
+        id: id,
+        error: PortError.fromCode(error.code, error.message),
+      );
+    } on FormatException catch (error) {
+      response = PortErrorResponse(
+        id: id,
+        error: PortError.fromCode(PortErrorCode.invalidParams, error.message),
+      );
+    } on Object catch (error) {
+      response = PortErrorResponse(
+        id: id,
+        error: PortError.fromCode(PortErrorCode.internal, error.toString()),
+      );
+    }
+    _send(socket, response);
+  }
+
+  Object? _dispatch(String method, JsonMap params) {
+    switch (method) {
+      case HostMethods.sessionsList:
+        final parsed = SessionsListParams.fromJson(params);
+        return _agentHost
+            .listSessions(
+              projectPath: parsed.projectPath,
+              excludeArchived: parsed.excludeArchived ?? false,
+            )
+            .map((summary) => summary.toJson())
+            .toList();
+      case HostMethods.sessionsCreate:
+        return _agentHost
+            .createSession(SessionsCreateParams.fromJson(params))
+            .toJson();
+      case HostMethods.sessionsOpen:
+        return _agentHost
+            .openSession(SessionIdParams.fromJson(params).sessionId)
+            .toJson();
+      case HostMethods.sessionsSnapshot:
+        final parsed = SessionsSnapshotParams.fromJson(params);
+        return _agentHost
+            .snapshot(parsed.sessionId, from: parsed.from)
+            .toJson();
+      case HostMethods.sessionsWatch:
+        _agentHost.watch(SessionIdParams.fromJson(params).sessionId);
+        return null;
+      case HostMethods.sessionsUnwatch:
+        _agentHost.unwatch(SessionIdParams.fromJson(params).sessionId);
+        return null;
+      case HostMethods.sessionsPrompt:
+        final parsed = SessionsPromptParams.fromJson(params);
+        _agentHost.prompt(parsed.sessionId, parsed.content);
+        return null;
+      case HostMethods.sessionsCancel:
+        _agentHost.cancel(SessionIdParams.fromJson(params).sessionId);
+        return null;
+      default:
+        throw HostException(
+          PortErrorCode.unknownMethod,
+          'Unknown method: $method',
+        );
+    }
+  }
+
+  void _broadcast(HostEvent event) {
+    final message = PortEvent(event: event.toJson());
+    for (final socket in _sockets.toList(growable: false)) {
+      _send(socket, message);
+    }
+  }
+
+  void _send(WebSocket socket, FromPortMessage message) {
+    if (socket.readyState != WebSocket.open) return;
+    try {
+      socket.add(jsonEncode(message.toJson()));
+    } on Object {
+      // 连接刚断开，忽略写入失败。
+    }
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    await _eventsSubscription.cancel();
+    for (final socket in _sockets.toList(growable: false)) {
+      try {
+        await socket.close();
+      } on Object {
+        // 已关闭。
+      }
+    }
+    _sockets.clear();
+    await _httpSubscription.cancel();
+    await _http.close(force: true);
+    if (_ownsHost) await _agentHost.close();
+  }
+}
+
+/// 生成本地 daemon 的随机 token。
+String generateDaemonToken() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+  return base64Url.encode(bytes).replaceAll('=', '');
+}

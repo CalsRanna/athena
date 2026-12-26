@@ -175,6 +175,20 @@ void main() {
     });
   });
 
+  test('DaemonEndpoint round-trips and builds the ws URI', () {
+    const endpoint = DaemonEndpoint(
+      host: '127.0.0.1',
+      port: 4567,
+      token: 'secret',
+      pid: 42,
+    );
+    final decoded = DaemonEndpoint.fromJson(
+      _roundTripJson(endpoint.toJson())! as Map<String, Object?>,
+    );
+    expect(decoded.toJson(), endpoint.toJson());
+    expect(decoded.wsUri.toString(), 'ws://127.0.0.1:4567/ws');
+  });
+
   test('AgentProtocol round-trips every wire name', () {
     for (final protocol in AgentProtocol.values) {
       expect(AgentProtocol.fromWire(protocol.wireName), protocol);

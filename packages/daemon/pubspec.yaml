@@ -12,13 +12,9 @@ dependencies:
     path: ../agent_host
   athena_core:
     path: ../core
-  athena_plugin_host:
-    path: ../plugin_host
-  athena_remote_host:
-    path: ../remote_host
-  athena_terminal_host:
-    path: ../terminal_host
 
 dev_dependencies:
+  athena_fake_agent:
+    path: ../../tools/fake_agent
   lints: ^6.0.0
   test: ^1.25.0

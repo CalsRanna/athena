@@ -1,0 +1,260 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:athena_agent_host/athena_agent_host.dart';
+import 'package:athena_core/athena_core.dart';
+import 'package:athena_daemon/athena_daemon.dart';
+import 'package:athena_fake_agent/athena_fake_agent.dart';
+import 'package:test/test.dart';
+
+class _TestClient {
+  _TestClient(this.socket) {
+    socket.listen((Object? data) {
+      final message = FromPortMessage.decode(jsonDecode(data! as String));
+      switch (message) {
+        case PortResponse(:final id, :final result):
+          _pending.remove(id)?.complete(result);
+        case PortErrorResponse(:final id, :final error):
+          _pending.remove(id)?.completeError(error);
+        case PortEvent(:final event):
+          final hostEvent = HostEvent.fromJson(jsonValueMap(event, r'$.event'));
+          events.add(hostEvent);
+          _eventController.add(hostEvent);
+      }
+    });
+  }
+
+  final WebSocket socket;
+  final Map<int, Completer<Object?>> _pending = {};
+  final List<HostEvent> events = [];
+  final StreamController<HostEvent> _eventController =
+      StreamController<HostEvent>.broadcast();
+  int _nextId = 0;
+
+  Stream<HostEvent> get eventStream => _eventController.stream;
+
+  Future<Object?> request(String method, Object? params) {
+    final id = ++_nextId;
+    final completer = Completer<Object?>();
+    _pending[id] = completer;
+    socket.add(
+      jsonEncode(PortRequest(id: id, method: method, params: params).toJson()),
+    );
+    return completer.future.timeout(const Duration(seconds: 2));
+  }
+
+  Future<void> close() async {
+    await socket.close();
+    await _eventController.close();
+  }
+}
+
+Future<void> _waitForTurnDone(
+  _TestClient client,
+  Future<void> Function() action,
+) async {
+  final done = Completer<void>();
+  var sawTurnEnd = false;
+  final subscription = client.eventStream.listen((event) {
+    if (event is SessionPatchesEvent &&
+        event.batch.patches.any(
+          (patch) => patch is EntryAddPatch && patch.entry is TurnEndEntry,
+        )) {
+      sawTurnEnd = true;
+    }
+    if (sawTurnEnd &&
+        event is SessionSummaryEvent &&
+        event.summary.status == SessionStatus.ready &&
+        !done.isCompleted) {
+      done.complete();
+    }
+  });
+  await action();
+  await done.future.timeout(const Duration(seconds: 2));
+  await subscription.cancel();
+}
+
+void main() {
+  late DaemonServer server;
+
+  setUp(() async {
+    server = await DaemonServer.start(
+      token: 'test-token',
+      agentHost: AgentHost(
+        fakeAgent: const FakeAgent(chunkDelay: Duration.zero),
+      ),
+    );
+  });
+
+  tearDown(() => server.close());
+
+  test('rejects connections without the bearer token', () async {
+    await expectLater(
+      WebSocket.connect(server.wsUri.toString()),
+      throwsA(anyOf(isA<WebSocketException>(), isA<SocketException>())),
+    );
+  });
+
+  test('rejects connections with a wrong token', () async {
+    await expectLater(
+      WebSocket.connect(
+        server.wsUri.toString(),
+        headers: {'Authorization': 'Bearer wrong'},
+      ),
+      throwsA(anyOf(isA<WebSocketException>(), isA<SocketException>())),
+    );
+  });
+
+  test('streams a fake agent session over WebSocket', () async {
+    final socket = await WebSocket.connect(
+      server.wsUri.toString(),
+      headers: {'Authorization': 'Bearer ${server.token}'},
+    );
+    final client = _TestClient(socket);
+    addTearDown(client.close);
+
+    final listResult = await client.request(HostMethods.sessionsList, {});
+    expect(listResult, isEmpty);
+
+    final createResult = await client.request(
+      HostMethods.sessionsCreate,
+      const SessionsCreateParams(agentId: 'fake', projectPath: null).toJson(),
+    );
+    final summary = SessionSummary.fromJson(
+      jsonValueMap(createResult, 'create'),
+    );
+    expect(summary.id, 's1');
+    expect(summary.status, SessionStatus.ready);
+
+    final openResult = await client.request(
+      HostMethods.sessionsOpen,
+      SessionIdParams(sessionId: summary.id).toJson(),
+    );
+    final initial = SessionSnapshot.fromJson(jsonValueMap(openResult, 'open'));
+    expect(initial.entries, isEmpty);
+    expect(initial.session.id, summary.id);
+    expect(initial.session.projectPath, summary.projectPath);
+
+    expect(
+      await client.request(
+        HostMethods.sessionsWatch,
+        SessionIdParams(sessionId: summary.id).toJson(),
+      ),
+      isNull,
+    );
+
+    await _waitForTurnDone(client, () async {
+      expect(
+        await client.request(
+          HostMethods.sessionsPrompt,
+          SessionsPromptParams(
+            sessionId: summary.id,
+            content: const [TextUserContent(text: 'hello daemon')],
+          ).toJson(),
+        ),
+        isNull,
+      );
+    });
+
+    final snapshotResult = await client.request(
+      HostMethods.sessionsSnapshot,
+      SessionsSnapshotParams(sessionId: summary.id).toJson(),
+    );
+    final snapshot = SessionSnapshot.fromJson(
+      jsonValueMap(snapshotResult, 'snapshot'),
+    );
+    expect(snapshot.entries.map((entry) => entry.kind).toList(), [
+      'user',
+      'thought',
+      'tool',
+      'agent',
+      'turn_end',
+    ]);
+    expect(snapshot.session.status, SessionStatus.ready);
+    expect(snapshot.session.title, 'hello daemon');
+    expect(
+      (snapshot.entries.last as TurnEndEntry).stopReason,
+      StopReason.endTurn,
+    );
+
+    final finalList = await client.request(HostMethods.sessionsList, {});
+    final summaries = decodeSessionSummaries(finalList);
+    expect(summaries, hasLength(1));
+    expect(summaries.single.id, summary.id);
+    expect(summaries.single.title, 'hello daemon');
+
+    final patchEvents = client.events.whereType<SessionPatchesEvent>().toList();
+    expect(patchEvents, isNotEmpty);
+    expect(patchEvents.last.batch.seq, snapshot.seq);
+    expect(
+      patchEvents.every((event) => event.batch.sessionId == summary.id),
+      isTrue,
+    );
+  });
+
+  test('maps method errors to port errors', () async {
+    final socket = await WebSocket.connect(
+      server.wsUri.toString(),
+      headers: {'Authorization': 'Bearer ${server.token}'},
+    );
+    final client = _TestClient(socket);
+    addTearDown(client.close);
+
+    await expectLater(
+      client.request('sessions.nope', {}),
+      throwsA(
+        isA<PortError>().having(
+          (error) => error.code,
+          'code',
+          'unknown_method',
+        ),
+      ),
+    );
+
+    await expectLater(
+      client.request(HostMethods.sessionsOpen, <String, Object?>{}),
+      throwsA(
+        isA<PortError>().having(
+          (error) => error.code,
+          'code',
+          'invalid_params',
+        ),
+      ),
+    );
+
+    await expectLater(
+      client.request(
+        HostMethods.sessionsOpen,
+        const SessionIdParams(sessionId: 'missing').toJson(),
+      ),
+      throwsA(
+        isA<PortError>().having((error) => error.code, 'code', 'not_found'),
+      ),
+    );
+  });
+
+  test('discovers and removes the daemon endpoint file', () async {
+    final directory = await Directory.systemTemp.createTemp('athena-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/daemon.json';
+
+    expect(await DaemonDiscovery.read(path: path), isNull);
+
+    const endpoint = DaemonEndpoint(
+      host: '127.0.0.1',
+      port: 4567,
+      token: 'secret',
+      pid: 4242,
+    );
+    await DaemonDiscovery.write(endpoint, path: path);
+    final read = await DaemonDiscovery.read(path: path);
+    expect(read?.toJson(), endpoint.toJson());
+
+    await DaemonDiscovery.remove(path: path, pid: 1);
+    expect(await DaemonDiscovery.read(path: path), isNotNull);
+
+    await DaemonDiscovery.remove(path: path, pid: 4242);
+    expect(await DaemonDiscovery.read(path: path), isNull);
+  });
+}
