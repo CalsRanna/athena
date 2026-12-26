@@ -426,4 +426,83 @@ void main() {
     expect(params.containsKey('projectPath'), isTrue);
     expect(params['projectPath'], isNull);
   });
+
+  test(
+    'opens multiple sessions in separate panes and routes patches',
+    () async {
+      connection.handlers[HostMethods.sessionsList] = (_) => [
+        _summary(id: 's1', title: 'first').toJson(),
+        _summary(id: 's2', title: 'second').toJson(),
+      ];
+      connection.handlers[HostMethods.sessionsOpen] = (params) =>
+          _snapshot(id: (params! as Map)['sessionId'] as String).toJson();
+      connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+      connection.handlers[HostMethods.sessionsUnwatch] = (_) => null;
+
+      final controller = createController();
+      addTearDown(controller.dispose);
+      await controller.start();
+      expect(controller.panes, hasLength(1));
+      expect(controller.selectedSessionId, 's2');
+
+      await controller.addPane();
+      expect(controller.panes, hasLength(2));
+      expect(controller.selectedSessionId, isNull);
+
+      await controller.selectSession('s1');
+      expect(controller.panes, hasLength(2));
+      expect(controller.selectedSessionId, 's1');
+      expect(controller.snapshot?.session.id, 's1');
+
+      controller.activatePane('p1');
+      expect(controller.snapshot?.session.id, 's2');
+
+      connection.emit(
+        const SessionPatchesEvent(
+          batch: PatchBatch(
+            sessionId: 's1',
+            seq: 1,
+            patches: [
+              EntryAddPatch(
+                entry: UserEntry(
+                  id: 'e1',
+                  content: [TextUserContent(text: 'hi')],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final s1Pane = controller.panes.firstWhere(
+        (pane) => pane.sessionId == 's1',
+      );
+      expect(s1Pane.key, 'p2');
+      expect(s1Pane.snapshot?.entries, hasLength(1));
+      expect(controller.snapshot?.entries, isEmpty);
+
+      // 选择已经打开的会话会切到那个窗格，而不是重复打开。
+      await controller.selectSession('s2');
+      expect(controller.activePaneKey, 'p1');
+      expect(
+        controller.panes.where((pane) => pane.sessionId == 's2'),
+        hasLength(1),
+      );
+
+      controller.closePane('p2');
+      expect(controller.panes, hasLength(1));
+      expect(controller.selectedSessionId, 's2');
+    },
+  );
+
+  test('caps panes at nine', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    for (var i = 0; i < 12; i++) {
+      await controller.addPane();
+    }
+    expect(controller.panes, hasLength(WorkbenchController.maxPanes));
+  });
 }

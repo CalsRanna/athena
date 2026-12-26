@@ -17,7 +17,16 @@ Future<String?> _defaultProjectPicker() => getDirectoryPath();
 
 enum WorkbenchConnectionState { connecting, connected, error }
 
-/// 工作台状态：连接 daemon、会话列表、当前会话快照与事件处理。
+/// 工作台中的一个窗格：展示一个会话，或等待新会话。
+class WorkbenchPane {
+  WorkbenchPane({required this.key});
+
+  final String key;
+  String? sessionId;
+  SessionSnapshot? snapshot;
+}
+
+/// 工作台状态：连接 daemon、会话列表、多个会话窗格与事件处理。
 class WorkbenchController extends ChangeNotifier {
   WorkbenchController({
     DaemonConnection? connection,
@@ -26,6 +35,9 @@ class WorkbenchController extends ChangeNotifier {
   }) : _connection = connection ?? DaemonClient(),
        _locateDaemon = locateDaemon ?? DaemonLocator.ensureRunning,
        _pickProject = pickProject ?? _defaultProjectPicker;
+
+  /// 最多同时打开的分屏数（对齐 Kettu 的九格）。
+  static const int maxPanes = 9;
 
   final DaemonConnection _connection;
   final DaemonEndpointLocator _locateDaemon;
@@ -41,12 +53,36 @@ class WorkbenchController extends ChangeNotifier {
   String selectedAgentId = '';
   String? selectedProjectPath;
   List<SessionSummary> sessions = const [];
-  String? selectedSessionId;
-  SessionSnapshot? snapshot;
+
+  /// 分屏窗格；始终至少有一个。
+  final List<WorkbenchPane> panes = [WorkbenchPane(key: 'p1')];
+  int _nextPaneNumber = 1;
+  String activePaneKey = 'p1';
   bool _disposed = false;
   bool _resyncing = false;
 
   bool get isConnected => connectionState == WorkbenchConnectionState.connected;
+
+  WorkbenchPane get activePane {
+    for (final pane in panes) {
+      if (pane.key == activePaneKey) return pane;
+    }
+    return panes.first;
+  }
+
+  WorkbenchPane? paneByKey(String? key) {
+    if (key == null) return null;
+    for (final pane in panes) {
+      if (pane.key == key) return pane;
+    }
+    return null;
+  }
+
+  /// 当前活动窗格的会话快照。
+  SessionSnapshot? get snapshot => activePane.snapshot;
+
+  /// 当前活动窗格的会话 id。
+  String? get selectedSessionId => activePane.sessionId;
 
   bool get isTurnRunning => snapshot?.session.status == SessionStatus.running;
 
@@ -79,17 +115,22 @@ class WorkbenchController extends ChangeNotifier {
 
     await _refreshAgents();
     await _refreshSessions();
-    final selected = selectedSessionId;
-    if (selected != null && sessions.any((item) => item.id == selected)) {
-      await selectSession(selected);
-    } else if (sessions.isNotEmpty) {
+
+    final ids = {for (final summary in sessions) summary.id};
+    for (final pane in panes) {
+      final sessionId = pane.sessionId;
+      if (sessionId != null && !ids.contains(sessionId)) {
+        pane.sessionId = null;
+        pane.snapshot = null;
+      }
+    }
+    final active = activePane;
+    if (active.sessionId != null) {
+      await _openIntoPane(active, active.sessionId!);
+    } else if (panes.length == 1 && sessions.isNotEmpty) {
       await selectSession(sessions.last.id);
     } else {
-      if (selected != null) {
-        selectedSessionId = null;
-        snapshot = null;
-        notifyListeners();
-      }
+      notifyListeners();
     }
   }
 
@@ -162,8 +203,49 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
-  Future<void> createSession() async {
+  /// 激活某个窗格。
+  void activatePane(String key) {
+    if (activePaneKey == key) return;
+    if (paneByKey(key) == null) return;
+    activePaneKey = key;
+    notifyListeners();
+  }
+
+  /// 新增一个空窗格并激活它（最多 [maxPanes] 个）。
+  Future<void> addPane({String? sessionId}) async {
+    if (panes.length >= maxPanes) return;
+    final pane = WorkbenchPane(key: 'p${++_nextPaneNumber}');
+    panes.add(pane);
+    activePaneKey = pane.key;
+    notifyListeners();
+    if (sessionId != null) await selectSession(sessionId, paneKey: pane.key);
+  }
+
+  /// 关闭一个窗格（至少保留一个）。
+  void closePane(String key) {
+    if (panes.length <= 1) return;
+    final index = panes.indexWhere((pane) => pane.key == key);
+    if (index < 0) return;
+    final removed = panes.removeAt(index);
+    final sessionId = removed.sessionId;
+    if (sessionId != null && !_isSessionOpen(sessionId)) {
+      _ignore(
+        _connection.request(
+          HostMethods.sessionsUnwatch,
+          SessionIdParams(sessionId: sessionId).toJson(),
+        ),
+      );
+    }
+    if (activePaneKey == key) {
+      final nextIndex = index.clamp(0, panes.length - 1);
+      activePaneKey = panes[nextIndex].key;
+    }
+    notifyListeners();
+  }
+
+  Future<void> createSession({String? paneKey}) async {
     if (!isConnected) return;
+    final target = paneByKey(paneKey) ?? activePane;
     actionError = null;
     try {
       final result = await _connection.request(
@@ -177,34 +259,60 @@ class WorkbenchController extends ChangeNotifier {
         jsonValueMap(result, r'$.create'),
       );
       _upsertSummary(summary);
-      await selectSession(summary.id);
+      await selectSession(summary.id, paneKey: target.key);
     } on Object catch (error) {
       actionError = formatPortErrorMessage(error);
       notifyListeners();
     }
   }
 
-  Future<void> selectSession(String sessionId) async {
+  /// 把 [sessionId] 加载到指定（或活动）窗格；会话已在其他窗格时切换到那个窗格。
+  Future<void> selectSession(String sessionId, {String? paneKey}) async {
     if (!isConnected) return;
-    final previous = selectedSessionId;
-    if (previous != null && previous != sessionId) {
-      _ignore(
-        _connection.request(
-          HostMethods.sessionsUnwatch,
-          SessionIdParams(sessionId: previous).toJson(),
-        ),
-      );
+    final target = paneByKey(paneKey) ?? activePane;
+    final existing = _paneForSession(sessionId);
+    if (existing != null && existing.key != target.key) {
+      activePaneKey = existing.key;
+      if (existing.snapshot == null) await _openIntoPane(existing, sessionId);
+      notifyListeners();
+      return;
     }
-    selectedSessionId = sessionId;
+    if (existing != null && existing.key == target.key) {
+      activePaneKey = target.key;
+      if (target.snapshot == null) {
+        await _openIntoPane(target, sessionId);
+      } else {
+        notifyListeners();
+      }
+      return;
+    }
+    final previous = target.sessionId;
+    if (previous != null && previous != sessionId) {
+      if (!_isSessionOpen(previous)) {
+        _ignore(
+          _connection.request(
+            HostMethods.sessionsUnwatch,
+            SessionIdParams(sessionId: previous).toJson(),
+          ),
+        );
+      }
+    }
+    target.sessionId = sessionId;
+    if (target.snapshot?.session.id != sessionId) target.snapshot = null;
+    activePaneKey = target.key;
     actionError = null;
     notifyListeners();
+    await _openIntoPane(target, sessionId);
+  }
+
+  Future<void> _openIntoPane(WorkbenchPane pane, String sessionId) async {
     try {
       final result = await _connection.request(
         HostMethods.sessionsOpen,
         SessionIdParams(sessionId: sessionId).toJson(),
       );
-      if (selectedSessionId != sessionId) return;
-      snapshot = SessionSnapshot.fromJson(jsonValueMap(result, r'$.open'));
+      if (pane.sessionId != sessionId) return;
+      pane.snapshot = SessionSnapshot.fromJson(jsonValueMap(result, r'$.open'));
       _ignore(
         _connection.request(
           HostMethods.sessionsWatch,
@@ -218,13 +326,23 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  WorkbenchPane? _paneForSession(String sessionId) {
+    for (final pane in panes) {
+      if (pane.sessionId == sessionId) return pane;
+    }
+    return null;
+  }
+
+  bool _isSessionOpen(String sessionId) => _paneForSession(sessionId) != null;
+
   /// 发送一条消息：没有当前会话时创建新会话并附带首条消息。
-  Future<void> sendPrompt(String text) async {
+  Future<void> sendPrompt(String text, {String? paneKey}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || !isConnected) return;
+    final target = paneByKey(paneKey) ?? activePane;
     actionError = null;
     try {
-      final current = snapshot;
+      final current = target.snapshot;
       if (current == null) {
         final result = await _connection.request(
           HostMethods.sessionsCreate,
@@ -238,7 +356,7 @@ class WorkbenchController extends ChangeNotifier {
           jsonValueMap(result, r'$.create'),
         );
         _upsertSummary(summary);
-        await selectSession(summary.id);
+        await selectSession(summary.id, paneKey: target.key);
       } else {
         await _connection.request(
           HostMethods.sessionsPrompt,
@@ -255,11 +373,17 @@ class WorkbenchController extends ChangeNotifier {
   }
 
   /// 回答当前会话中一个待处理的权限请求。
-  Future<void> respondPermission(String requestId, String optionId) async {
+  Future<void> respondPermission(
+    String requestId,
+    String optionId, {
+    String? paneKey,
+  }) async {
+    final pane = paneByKey(paneKey);
+    final sessionId = pane?.sessionId ?? snapshot?.session.id ?? '';
     await _respondPermission(
       requestId,
       PermissionsRespondParams(
-        sessionId: snapshot?.session.id ?? '',
+        sessionId: sessionId,
         requestId: requestId,
         optionId: optionId,
       ),
@@ -269,12 +393,15 @@ class WorkbenchController extends ChangeNotifier {
   /// 提交结构化提问的回答。
   Future<void> respondWithAnswers(
     String requestId,
-    List<QuestionAnswer> answers,
-  ) async {
+    List<QuestionAnswer> answers, {
+    String? paneKey,
+  }) async {
+    final pane = paneByKey(paneKey);
+    final sessionId = pane?.sessionId ?? snapshot?.session.id ?? '';
     await _respondPermission(
       requestId,
       PermissionsRespondParams(
-        sessionId: snapshot?.session.id ?? '',
+        sessionId: sessionId,
         requestId: requestId,
         answers: answers,
       ),
@@ -285,8 +412,7 @@ class WorkbenchController extends ChangeNotifier {
     String requestId,
     PermissionsRespondParams params,
   ) async {
-    final current = snapshot;
-    if (current == null || params.sessionId.isEmpty) return;
+    if (params.sessionId.isEmpty) return;
     actionError = null;
     try {
       await _connection.request(
@@ -299,8 +425,9 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
-  Future<void> cancelTurn() async {
-    final current = snapshot;
+  Future<void> cancelTurn({String? paneKey}) async {
+    final pane = paneByKey(paneKey);
+    final current = pane?.snapshot ?? snapshot;
     if (current == null) return;
     try {
       await _connection.request(
@@ -319,23 +446,26 @@ class WorkbenchController extends ChangeNotifier {
         _upsertSummary(summary);
         notifyListeners();
       case SessionPatchesEvent(:final batch):
-        final current = snapshot;
-        if (current == null || current.session.id != batch.sessionId) break;
+        final pane = _paneForSession(batch.sessionId);
+        final current = pane?.snapshot;
+        if (pane == null || current == null) break;
         if (batch.seq <= current.seq) break;
         if (batch.seq != current.seq + 1) {
-          unawaited(_resync(batch.sessionId));
+          unawaited(_resync(pane, batch.sessionId));
           break;
         }
-        snapshot = applyPatchBatch(current, batch);
+        pane.snapshot = applyPatchBatch(current, batch);
         notifyListeners();
       case SessionRemovedEvent(:final sessionId):
         sessions = [
           for (final summary in sessions)
             if (summary.id != sessionId) summary,
         ];
-        if (selectedSessionId == sessionId) {
-          selectedSessionId = null;
-          snapshot = null;
+        for (final pane in panes) {
+          if (pane.sessionId == sessionId) {
+            pane.sessionId = null;
+            pane.snapshot = null;
+          }
         }
         notifyListeners();
       default:
@@ -343,11 +473,11 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
-  Future<void> _resync(String sessionId) async {
+  Future<void> _resync(WorkbenchPane pane, String sessionId) async {
     if (_resyncing) return;
     _resyncing = true;
     try {
-      await selectSession(sessionId);
+      await _openIntoPane(pane, sessionId);
     } finally {
       _resyncing = false;
     }

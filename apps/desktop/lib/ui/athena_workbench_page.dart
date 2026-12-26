@@ -29,69 +29,24 @@ class AthenaWorkbenchPage extends StatefulWidget {
 class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   late final WorkbenchController _controller;
   late final bool _ownsController;
-  final TextEditingController _composer = TextEditingController();
-  final ScrollController _scroll = ScrollController();
-  String _lastSignature = '';
   bool _showDiffPanel = false;
-
-  /// 距底部超过该距离时不再自动跟随新消息。
-  static const double _autoScrollThreshold = 80;
 
   @override
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? WorkbenchController();
-    _controller.addListener(_onControllerChanged);
     unawaited(_controller.start());
   }
 
   @override
   void dispose() {
-    _controller.removeListener(_onControllerChanged);
     if (_ownsController) _controller.dispose();
-    _composer.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
-  void _onControllerChanged() {
-    final snapshot = _controller.snapshot;
-    final signature = snapshot == null
-        ? ''
-        : snapshot.entries.map(_entrySignature).join('|');
-    if (signature == _lastSignature) return;
-    _lastSignature = signature;
-    final stickToBottom =
-        !_scroll.hasClients ||
-        _scroll.position.extentAfter <= _autoScrollThreshold;
-    if (!stickToBottom) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
-  }
-
-  String _entrySignature(ThreadEntry entry) => switch (entry) {
-    UserEntry entry => '${entry.id}:u:${entry.content.length}',
-    AgentEntry entry =>
-      '${entry.id}:a:${entry.markdown.length}:${entry.streaming}',
-    ThoughtEntry entry =>
-      '${entry.id}:t:${entry.markdown.length}:${entry.streaming}',
-    ToolEntry entry =>
-      '${entry.id}:x:${entry.status.wireName}:${entry.content.length}',
-    _ => entry.id,
-  };
-
   void _toggleDiffPanel() {
     setState(() => _showDiffPanel = !_showDiffPanel);
-  }
-
-  void _send() {
-    final text = _composer.text;
-    if (text.trim().isEmpty) return;
-    _composer.clear();
-    unawaited(_controller.sendPrompt(text));
   }
 
   @override
@@ -114,9 +69,6 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
             ),
             WorkbenchConnectionState.connected => _ConnectedWorkbench(
               controller: _controller,
-              composer: _composer,
-              scroll: _scroll,
-              onSend: _send,
               showDiffPanel: _showDiffPanel,
               onToggleDiffPanel: _toggleDiffPanel,
             ),
@@ -130,17 +82,11 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
 class _ConnectedWorkbench extends StatelessWidget {
   const _ConnectedWorkbench({
     required this.controller,
-    required this.composer,
-    required this.scroll,
-    required this.onSend,
     required this.showDiffPanel,
     required this.onToggleDiffPanel,
   });
 
   final WorkbenchController controller;
-  final TextEditingController composer;
-  final ScrollController scroll;
-  final VoidCallback onSend;
   final bool showDiffPanel;
   final VoidCallback onToggleDiffPanel;
 
@@ -152,18 +98,75 @@ class _ConnectedWorkbench extends StatelessWidget {
       children: [
         _Sidebar(controller: controller),
         Expanded(
-          child: _MainPane(
+          child: _PaneGrid(
             controller: controller,
-            composer: composer,
-            scroll: scroll,
-            onSend: onSend,
             showDiffPanel: showDiffPanel,
             onToggleDiffPanel: onToggleDiffPanel,
-            diffCount: diffs.length,
           ),
         ),
         if (showDiffPanel) _DiffPanel(diffs: diffs),
       ],
+    );
+  }
+}
+
+class _PaneGrid extends StatelessWidget {
+  const _PaneGrid({
+    required this.controller,
+    required this.showDiffPanel,
+    required this.onToggleDiffPanel,
+  });
+
+  final WorkbenchController controller;
+  final bool showDiffPanel;
+  final VoidCallback onToggleDiffPanel;
+
+  @override
+  Widget build(BuildContext context) {
+    final panes = controller.panes;
+    final columns = panes.length <= 1 ? 1 : (panes.length <= 4 ? 2 : 3);
+    final rows = (panes.length / columns).ceil();
+    final rowWidgets = <Widget>[];
+    for (var row = 0; row < rows; row++) {
+      final cells = <Widget>[];
+      for (var column = 0; column < columns; column++) {
+        final index = row * columns + column;
+        if (index < panes.length) {
+          final pane = panes[index];
+          cells.add(
+            Expanded(
+              child: _SessionPane(
+                key: ValueKey(pane.key),
+                controller: controller,
+                pane: pane,
+                isActive: pane.key == controller.activePaneKey,
+                onActivate: () => controller.activatePane(pane.key),
+                onClose: () => controller.closePane(pane.key),
+                onSplit: () => unawaited(controller.addPane()),
+                showDiffPanel: showDiffPanel,
+                onToggleDiffPanel: onToggleDiffPanel,
+                diffCount: _collectSessionDiffs(pane.snapshot).length,
+                canClose: panes.length > 1,
+                canSplit: panes.length < WorkbenchController.maxPanes,
+              ),
+            ),
+          );
+        } else {
+          cells.add(const Expanded(child: SizedBox.shrink()));
+        }
+      }
+      rowWidgets.add(
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: cells,
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rowWidgets,
     );
   }
 }
@@ -396,29 +399,95 @@ class _SessionRow extends StatelessWidget {
   }
 }
 
-class _MainPane extends StatelessWidget {
-  const _MainPane({
+class _SessionPane extends StatefulWidget {
+  const _SessionPane({
+    super.key,
     required this.controller,
-    required this.composer,
-    required this.scroll,
-    required this.onSend,
+    required this.pane,
+    required this.isActive,
+    required this.onActivate,
+    required this.onClose,
+    required this.onSplit,
     required this.showDiffPanel,
     required this.onToggleDiffPanel,
     required this.diffCount,
+    required this.canClose,
+    required this.canSplit,
   });
 
   final WorkbenchController controller;
-  final TextEditingController composer;
-  final ScrollController scroll;
-  final VoidCallback onSend;
+  final WorkbenchPane pane;
+  final bool isActive;
+  final VoidCallback onActivate;
+  final VoidCallback onClose;
+  final VoidCallback onSplit;
   final bool showDiffPanel;
   final VoidCallback onToggleDiffPanel;
   final int diffCount;
+  final bool canClose;
+  final bool canSplit;
+
+  @override
+  State<_SessionPane> createState() => _SessionPaneState();
+}
+
+class _SessionPaneState extends State<_SessionPane> {
+  final TextEditingController _composer = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  String _lastSignature = '';
+
+  /// 距底部超过该距离时不再自动跟随新消息。
+  static const double _autoScrollThreshold = 80;
+
+  @override
+  void dispose() {
+    _composer.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  String _entrySignature(ThreadEntry entry) => switch (entry) {
+    UserEntry entry => '${entry.id}:u:${entry.content.length}',
+    AgentEntry entry =>
+      '${entry.id}:a:${entry.markdown.length}:${entry.streaming}',
+    ThoughtEntry entry =>
+      '${entry.id}:t:${entry.markdown.length}:${entry.streaming}',
+    ToolEntry entry =>
+      '${entry.id}:x:${entry.status.wireName}:${entry.content.length}',
+    _ => entry.id,
+  };
+
+  void _maybeAutoScroll() {
+    final snapshot = widget.pane.snapshot;
+    final signature = snapshot == null
+        ? ''
+        : snapshot.entries.map(_entrySignature).join('|');
+    if (signature == _lastSignature) return;
+    _lastSignature = signature;
+    final stickToBottom =
+        !_scroll.hasClients ||
+        _scroll.position.extentAfter <= _autoScrollThreshold;
+    if (!stickToBottom) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  void _send() {
+    final text = _composer.text;
+    if (text.trim().isEmpty) return;
+    _composer.clear();
+    unawaited(widget.controller.sendPrompt(text, paneKey: widget.pane.key));
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final snapshot = controller.snapshot;
+    final controller = widget.controller;
+    final pane = widget.pane;
+    final snapshot = pane.snapshot;
+    _maybeAutoScroll();
     final title = snapshot?.session.title ?? '未选择会话';
     SessionSummary? currentSummary;
     if (snapshot != null) {
@@ -430,117 +499,165 @@ class _MainPane extends StatelessWidget {
       }
     }
     final worktree = currentSummary?.worktree;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AthenaSpacing.xl,
-            vertical: AthenaSpacing.md,
+    final running = snapshot?.session.status == SessionStatus.running;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => widget.onActivate(),
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.bgApp,
+          border: Border.all(
+            color: widget.isActive ? colors.controlOn : colors.borderSubtle,
+            width: widget.isActive
+                ? AthenaSize.borderWidthStrong
+                : AthenaSize.borderWidth,
           ),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: colors.borderSubtle,
-                width: AthenaSize.borderWidth,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AthenaSpacing.lg,
+                vertical: AthenaSpacing.sm,
               ),
-            ),
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 320;
-              return Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AthenaTextStyles.title.copyWith(
-                            color: colors.textPrimary,
-                          ),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: colors.borderSubtle,
+                    width: AthenaSize.borderWidth,
+                  ),
+                ),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 380;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AthenaTextStyles.bodyStrong.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                            if (snapshot != null) ...[
+                              const SizedBox(height: AthenaSpacing.xs),
+                              Text(
+                                worktree == null
+                                    ? snapshot.session.projectPath
+                                    : '${snapshot.session.projectPath} · ${worktree.branch}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AthenaTextStyles.caption.copyWith(
+                                  color: colors.textTertiary,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        if (snapshot != null) ...[
-                          const SizedBox(height: AthenaSpacing.xs),
+                      ),
+                      if (snapshot != null) ...[
+                        _ActionButton(
+                          label: widget.showDiffPanel && widget.isActive
+                              ? '隐藏 Diff'
+                              : 'Diff (${widget.diffCount})',
+                          onTap: () {
+                            widget.onActivate();
+                            widget.onToggleDiffPanel();
+                          },
+                        ),
+                        if (!compact) ...[
+                          const SizedBox(width: AthenaSpacing.xs),
                           Text(
-                            worktree == null
-                                ? snapshot.session.projectPath
-                                : '${snapshot.session.projectPath} · ${worktree.branch}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            sessionStatusLabel(snapshot.session.status),
+                            style: AthenaTextStyles.caption.copyWith(
+                              color: _sessionStatusColor(
+                                context,
+                                snapshot.session.status,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AthenaSpacing.xs),
+                          Text(
+                            snapshot.session.agentId,
                             style: AthenaTextStyles.caption.copyWith(
                               color: colors.textTertiary,
                             ),
                           ),
                         ],
                       ],
-                    ),
-                  ),
-                  if (snapshot != null) ...[
-                    _ActionButton(
-                      label: showDiffPanel ? '隐藏 Diff' : 'Diff ($diffCount)',
-                      onTap: onToggleDiffPanel,
-                    ),
-                    if (!compact) ...[
-                      const SizedBox(width: AthenaSpacing.sm),
-                      Text(
-                        sessionStatusLabel(snapshot.session.status),
-                        style: AthenaTextStyles.caption.copyWith(
-                          color: _sessionStatusColor(
-                            context,
-                            snapshot.session.status,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AthenaSpacing.sm),
-                      Text(
-                        snapshot.session.agentId,
-                        style: AthenaTextStyles.caption.copyWith(
-                          color: colors.textTertiary,
-                        ),
-                      ),
+                      if (widget.canSplit) ...[
+                        const SizedBox(width: AthenaSpacing.xs),
+                        _ActionButton(label: '+ 分屏', onTap: widget.onSplit),
+                      ],
+                      if (widget.canClose) ...[
+                        const SizedBox(width: AthenaSpacing.xs),
+                        _ActionButton(label: '关闭', onTap: widget.onClose),
+                      ],
                     ],
-                  ],
-                ],
-              );
-            },
-          ),
+                  );
+                },
+              ),
+            ),
+            if (widget.isActive && controller.actionError != null)
+              _ErrorBanner(text: controller.actionError!),
+            if (snapshot != null && snapshot.session.error != null)
+              _ErrorBanner(
+                text: 'Agent 启动失败：${snapshot.session.error!.message}',
+              ),
+            Expanded(
+              child: snapshot == null
+                  ? const _EmptyConversation()
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.all(AthenaSpacing.xl),
+                      itemCount: snapshot.entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = snapshot.entries[index];
+                        return Padding(
+                          key: ValueKey(entry.id),
+                          padding: const EdgeInsets.only(
+                            bottom: AthenaSpacing.lg,
+                          ),
+                          child: _EntryView(
+                            entry: entry,
+                            onRespondPermission: (requestId, optionId) =>
+                                unawaited(
+                                  controller.respondPermission(
+                                    requestId,
+                                    optionId,
+                                    paneKey: pane.key,
+                                  ),
+                                ),
+                            onRespondQuestions: (requestId, answers) =>
+                                unawaited(
+                                  controller.respondWithAnswers(
+                                    requestId,
+                                    answers,
+                                    paneKey: pane.key,
+                                  ),
+                                ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            _Composer(
+              composer: _composer,
+              running: running,
+              onSend: _send,
+              onStop: () => unawaited(controller.cancelTurn(paneKey: pane.key)),
+            ),
+          ],
         ),
-        if (controller.actionError != null)
-          _ErrorBanner(text: controller.actionError!),
-        if (snapshot != null && snapshot.session.error != null)
-          _ErrorBanner(text: 'Agent 启动失败：${snapshot.session.error!.message}'),
-        Expanded(
-          child: snapshot == null
-              ? const _EmptyConversation()
-              : ListView.builder(
-                  controller: scroll,
-                  padding: const EdgeInsets.all(AthenaSpacing.xl),
-                  itemCount: snapshot.entries.length,
-                  itemBuilder: (context, index) {
-                    final entry = snapshot.entries[index];
-                    return Padding(
-                      key: ValueKey(entry.id),
-                      padding: const EdgeInsets.only(bottom: AthenaSpacing.lg),
-                      child: _EntryView(
-                        entry: entry,
-                        onRespondPermission: (requestId, optionId) => unawaited(
-                          controller.respondPermission(requestId, optionId),
-                        ),
-                        onRespondQuestions: (requestId, answers) => unawaited(
-                          controller.respondWithAnswers(requestId, answers),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        _Composer(controller: controller, composer: composer, onSend: onSend),
-      ],
+      ),
     );
   }
 }
@@ -753,19 +870,20 @@ class _EmptyConversation extends StatelessWidget {
 
 class _Composer extends StatelessWidget {
   const _Composer({
-    required this.controller,
     required this.composer,
+    required this.running,
     required this.onSend,
+    required this.onStop,
   });
 
-  final WorkbenchController controller;
   final TextEditingController composer;
+  final bool running;
   final VoidCallback onSend;
+  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final running = controller.isTurnRunning;
     final radius = BorderRadius.circular(AthenaRadius.lg);
     return Container(
       padding: const EdgeInsets.all(AthenaSpacing.lg),
@@ -822,7 +940,7 @@ class _Composer extends StatelessWidget {
           _ActionButton(
             label: running ? '停止' : '发送',
             primary: !running,
-            onTap: running ? () => unawaited(controller.cancelTurn()) : onSend,
+            onTap: running ? onStop : onSend,
           ),
         ],
       ),
