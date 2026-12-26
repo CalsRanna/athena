@@ -45,6 +45,8 @@ abstract final class AthenaSize {
 
   /// 右侧面板宽度。
   static const double diffPanelWidth = 420;
+  static const double panelMinWidth = 340;
+  static const double panelMaxWidth = 620;
 
   /// 窗口四周的“桌面”留白（`--sheet-gap`）。
   static const double sheetGap = 8;

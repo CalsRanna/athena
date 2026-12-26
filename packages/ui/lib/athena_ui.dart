@@ -5,6 +5,7 @@ library;
 
 export 'src/athena_markdown.dart';
 export 'src/athena_placeholder_page.dart';
+export 'src/athena_typeset.dart';
 export 'src/components/athena_button.dart';
 export 'src/components/athena_card.dart';
 export 'src/components/athena_dialog.dart';

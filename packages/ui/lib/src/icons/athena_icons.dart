@@ -15,6 +15,7 @@ abstract final class AthenaIcons {
   static const IconData bot = LucideIcons.bot;
   static const IconData bug = LucideIcons.bug;
   static const IconData callSplit = LucideIcons.gitFork;
+  static const IconData camera = LucideIcons.camera;
   static const IconData cancel = LucideIcons.circleX;
   static const IconData chatBubble = LucideIcons.messageCircle;
   static const IconData checkbox = LucideIcons.squareCheck;

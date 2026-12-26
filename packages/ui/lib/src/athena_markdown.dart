@@ -6,6 +6,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:highlight/highlight.dart' as hl;
 import 'package:markdown/markdown.dart' as md;
 
+import 'athena_typeset.dart';
 import 'components/athena_icon_button.dart';
 import 'icons/athena_icons.dart';
 import 'theme/athena_tokens.dart';
@@ -41,7 +42,7 @@ class AthenaMarkdown extends StatelessWidget {
       color: baseStyle?.color ?? colors.textPrimary,
     );
     return MarkdownBody(
-      data: data,
+      data: athenaTypesetMarkdown(data),
       selectable: selectable,
       styleSheet: _styleSheet(context, base),
       builders: {'pre': _CodeBlockBuilder(), 'code': _InlineCodeBuilder()},

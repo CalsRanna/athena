@@ -17,7 +17,8 @@ token 的数值与命名对齐 Kettu `src/renderer/src/styles/tokens.css` 与
 | 圆角 | `AthenaRadius` | `none`、`xs`(2)、`xxs`(3)、`sm`(4) 到 `xxl`(12)、`dialog`(16)、`pill` |
 | 尺寸 | `AthenaSize` | 控件高度 `controlSm/Md/Lg`、按钮 `buttonHeight`、顶栏 `topBarHeight`、侧栏 `sidebarWidth`、会话列 `threadColumnWidth`、输入卡片 `composerMaxWidth`、图标与描边宽度 |
 | 动效 | `AthenaMotion` | 时长 `instant` 到 `slower`；曲线 `standard`、`outQuart`、`outExpo`、`fold`、`linear` |
-| 字体与字阶 | `AthenaFontFamily`、`AthenaFontWeight`、`AthenaTextStyles` | 字族、字重与 `micro`/`caption`/`label`/`ui`/`body`/`prose`/`bodyStrong`/`titleSmall`/`title`/`heading`/`code`/`codeSmall`/`codeInline` |
+| 字体与字阶 | `AthenaFontFamily`、`AthenaFontWeight`、`AthenaTextStyles` | 字族、字重与 `micro`/`caption`/`label`/`ui`/`body`/`prose`/`bodyStrong`/`titleSmall`/`title`/`heading`/`code`/`codeSmall`/`codeInline`；数字统计用等宽数字样式 `numeric`/`numericSmall`/`numericMicro`/`numericTitle` |
+| 中英混排 | `athenaTypesetMixedScript`、`athenaTypesetMarkdown` | 汉字与拉丁字母/数字相邻时插入窄空格（U+2009）；Markdown 渲染跳过代码块与行内代码 |
 
 ## 通用组件
 
@@ -36,6 +37,8 @@ token 的数值与命名对齐 Kettu `src/renderer/src/styles/tokens.css` 与
 | `AthenaKbd`、`AthenaKeycap`、`AthenaTooltip` | 快捷键提示、键帽与轻量提示封装 |
 
 主题（`AthenaTheme`）同时配置了文本层级、工具提示、滚动条、选区与输入框装饰。
+
+排版约定：字号档位集中在 11–16px，每 1px 一档；行高随字号缩放（小字约 1.4、正文 1.5、会话正文 1.64），大标题收紧字距；计数、时间、用量等会跳动的数字使用 `numeric*` 等宽数字样式；层级优先用间距表达，避免重复标题与多余分隔线。
 
 ## 图标
 
