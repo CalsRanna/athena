@@ -65,6 +65,9 @@ class WorkbenchController extends ChangeNotifier {
   /// 最新一条应用内通知；没有时为 null。
   WorkbenchNoticeItem? notice;
 
+  /// 工作流运行列表（来自 `workflows.runs.list` 与广播事件），最新在前。
+  List<WorkflowRun> workflowRuns = const [];
+
   /// 分屏窗格；始终至少有一个。
   final List<WorkbenchPane> panes = [WorkbenchPane(key: 'p1')];
   int _nextPaneNumber = 1;
@@ -424,6 +427,95 @@ class WorkbenchController extends ChangeNotifier {
     return summary;
   }
 
+  /// 列出工作流定义。
+  Future<List<WorkflowDefinition>> listWorkflows() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.workflowsList,
+      const {},
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        WorkflowDefinition.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 创建工作流。
+  Future<WorkflowDefinition> createWorkflow(WorkflowCreateParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.workflowsCreate,
+      params.toJson(),
+    );
+    return WorkflowDefinition.fromJson(
+      jsonValueMap(result, r'$.workflowsCreate'),
+    );
+  }
+
+  /// 删除工作流。
+  Future<void> deleteWorkflow(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    await _connection.request(
+      HostMethods.workflowsDelete,
+      WorkflowIdParams(id: id).toJson(),
+    );
+  }
+
+  /// 读取工作流运行列表并同步到 [workflowRuns]。
+  Future<List<WorkflowRun>> listWorkflowRuns() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.workflowsRunsList,
+      const {},
+    );
+    workflowRuns = [
+      for (final item in jsonValueList(result, r'$'))
+        WorkflowRun.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+    notifyListeners();
+    return workflowRuns;
+  }
+
+  /// 启动一个工作流运行。
+  Future<WorkflowRun> runWorkflow(String workflowId) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.workflowsRun,
+      WorkflowRunParams(workflowId: workflowId).toJson(),
+    );
+    final run = WorkflowRun.fromJson(jsonValueMap(result, r'$.workflowsRun'));
+    _upsertWorkflowRun(run);
+    notifyListeners();
+    return run;
+  }
+
+  /// 审核一个等待中的工作流步骤。
+  Future<WorkflowRun> approveWorkflow(
+    String runId, {
+    required bool approved,
+  }) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.workflowsApprove,
+      WorkflowApproveParams(runId: runId, approved: approved).toJson(),
+    );
+    final run = WorkflowRun.fromJson(
+      jsonValueMap(result, r'$.workflowsApprove'),
+    );
+    _upsertWorkflowRun(run);
+    notifyListeners();
+    return run;
+  }
+
+  void _upsertWorkflowRun(WorkflowRun run) {
+    final index = workflowRuns.indexWhere((item) => item.id == run.id);
+    if (index >= 0) {
+      workflowRuns = [...workflowRuns]..[index] = run;
+    } else {
+      workflowRuns = [run, ...workflowRuns];
+    }
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;
@@ -761,6 +853,9 @@ class WorkbenchController extends ChangeNotifier {
           break;
         }
         pane.snapshot = applyPatchBatch(current, batch);
+        notifyListeners();
+      case WorkflowRunEvent(:final run):
+        _upsertWorkflowRun(run);
         notifyListeners();
       case SessionRemovedEvent(:final sessionId):
         sessions = [

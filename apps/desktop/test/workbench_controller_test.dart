@@ -767,6 +767,95 @@ void main() {
     );
   });
 
+  test('manages workflows and tracks run events', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    const definition = WorkflowDefinition(
+      id: 'w-1',
+      name: '发布流程',
+      description: null,
+      agentId: 'fake',
+      projectPath: null,
+      steps: [WorkflowStep(id: 'a', title: '检查', prompt: '检查代码', review: true)],
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    const waiting = WorkflowRun(
+      id: 'wr-1',
+      workflowId: 'w-1',
+      name: '发布流程',
+      agentId: 'fake',
+      projectPath: null,
+      status: WorkflowRunStatus.waitingReview,
+      currentStepIndex: 0,
+      steps: [
+        WorkflowStepRun(
+          stepId: 'a',
+          title: '检查',
+          prompt: '检查代码',
+          review: true,
+          sessionId: 's1',
+          status: 'waiting_review',
+          startedAt: 1,
+          finishedAt: null,
+        ),
+      ],
+      createdAt: 1,
+      updatedAt: 2,
+      error: null,
+    );
+    final completed = waiting.copyWith(status: WorkflowRunStatus.completed);
+    connection.handlers[HostMethods.workflowsList] = (_) => [
+      definition.toJson(),
+    ];
+    connection.handlers[HostMethods.workflowsCreate] = (_) =>
+        definition.toJson();
+    connection.handlers[HostMethods.workflowsDelete] = (_) => null;
+    connection.handlers[HostMethods.workflowsRunsList] = (_) => [
+      waiting.toJson(),
+    ];
+    connection.handlers[HostMethods.workflowsRun] = (_) => waiting.toJson();
+    connection.handlers[HostMethods.workflowsApprove] = (params) {
+      expect((params! as Map)['approved'], isTrue);
+      return completed.toJson();
+    };
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect((await controller.listWorkflows()).single.name, '发布流程');
+    final created = await controller.createWorkflow(
+      const WorkflowCreateParams(
+        name: '发布流程',
+        agentId: 'fake',
+        steps: [
+          WorkflowStep(id: 'a', title: '检查', prompt: '检查代码', review: true),
+        ],
+      ),
+    );
+    expect(created.id, 'w-1');
+    final runs = await controller.listWorkflowRuns();
+    expect(runs.single.status, WorkflowRunStatus.waitingReview);
+    final run = await controller.runWorkflow('w-1');
+    expect(run.id, 'wr-1');
+    connection.emit(const WorkflowRunEvent(run: waiting));
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      controller.workflowRuns.single.status,
+      WorkflowRunStatus.waitingReview,
+    );
+    final approved = await controller.approveWorkflow('wr-1', approved: true);
+    expect(approved.status, WorkflowRunStatus.completed);
+    expect(controller.workflowRuns.single.status, WorkflowRunStatus.completed);
+    await controller.deleteWorkflow('w-1');
+    expect(
+      connection.requests.where(
+        (request) => request.$1 == HostMethods.workflowsDelete,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

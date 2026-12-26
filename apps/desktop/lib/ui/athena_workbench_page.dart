@@ -24,7 +24,8 @@ enum _PanelTab {
   search('搜索', '搜索'),
   terminal('终端', '终端'),
   ask('问答', '旁路问答'),
-  routines('任务', '定时任务');
+  routines('任务', '定时任务'),
+  workflows('流程', '工作流');
 
   const _PanelTab(this.label, this.title);
 
@@ -1626,6 +1627,10 @@ class _RightPanel extends StatelessWidget {
                 key: const ValueKey('routines'),
                 controller: controller,
               ),
+              _PanelTab.workflows => _WorkflowsPanel(
+                key: const ValueKey('workflows'),
+                controller: controller,
+              ),
             },
           ),
         ],
@@ -2052,6 +2057,693 @@ class _RoutineCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+String _workflowRunStatusLabel(WorkflowRunStatus status) => switch (status) {
+  WorkflowRunStatus.running => '运行中',
+  WorkflowRunStatus.waitingReview => '等待审核',
+  WorkflowRunStatus.completed => '已完成',
+  WorkflowRunStatus.failed => '失败',
+  WorkflowRunStatus.cancelled => '已取消',
+};
+
+Color _workflowRunStatusColor(BuildContext context, WorkflowRunStatus status) {
+  final colors = context.colors;
+  return switch (status) {
+    WorkflowRunStatus.running => colors.info,
+    WorkflowRunStatus.waitingReview => colors.attention,
+    WorkflowRunStatus.completed => colors.success,
+    WorkflowRunStatus.failed => colors.danger,
+    WorkflowRunStatus.cancelled => colors.textTertiary,
+  };
+}
+
+String _workflowStepMark(String status) => switch (status) {
+  'running' => '●',
+  'waiting_review' => '⏸',
+  'completed' => '✓',
+  'rejected' => '✕',
+  'failed' => '!',
+  _ => '○',
+};
+
+Color _workflowStepColor(BuildContext context, String status) {
+  final colors = context.colors;
+  return switch (status) {
+    'completed' => colors.success,
+    'running' => colors.info,
+    'waiting_review' => colors.attention,
+    'failed' || 'rejected' => colors.danger,
+    _ => colors.textTertiary,
+  };
+}
+
+class _WorkflowStepDraft {
+  final TextEditingController title = TextEditingController();
+  final TextEditingController prompt = TextEditingController();
+  bool review = false;
+
+  void dispose() {
+    title.dispose();
+    prompt.dispose();
+  }
+}
+
+class _WorkflowsPanel extends StatefulWidget {
+  const _WorkflowsPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_WorkflowsPanel> createState() => _WorkflowsPanelState();
+}
+
+class _WorkflowsPanelState extends State<_WorkflowsPanel> {
+  final TextEditingController _name = TextEditingController();
+  List<_WorkflowStepDraft> _drafts = [_WorkflowStepDraft()];
+  List<WorkflowDefinition> _definitions = const [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  String? _agentId;
+
+  @override
+  void initState() {
+    super.initState();
+    _agentId = widget.controller.selectedAgentId.isEmpty
+        ? null
+        : widget.controller.selectedAgentId;
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    for (final draft in _drafts) {
+      draft.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final definitions = await widget.controller.listWorkflows();
+      await widget.controller.listWorkflowRuns();
+      if (!mounted) return;
+      setState(() {
+        _definitions = definitions;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _guard(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      await _refresh();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _busy = false;
+      });
+    }
+  }
+
+  void _addStep() => setState(() => _drafts.add(_WorkflowStepDraft()));
+
+  void _removeStep(int index) {
+    if (_drafts.length <= 1) return;
+    late _WorkflowStepDraft removed;
+    setState(() {
+      removed = _drafts.removeAt(index);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+  }
+
+  Future<void> _create() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = '请填写工作流名称');
+      return;
+    }
+    final steps = <WorkflowStep>[];
+    for (var index = 0; index < _drafts.length; index++) {
+      final title = _drafts[index].title.text.trim();
+      final prompt = _drafts[index].prompt.text.trim();
+      if (title.isEmpty || prompt.isEmpty) {
+        setState(() => _error = '请填写每个步骤的标题和提示词');
+        return;
+      }
+      steps.add(
+        WorkflowStep(
+          id: 'step-${index + 1}',
+          title: title,
+          prompt: prompt,
+          review: _drafts[index].review,
+        ),
+      );
+    }
+    final agents = [
+      for (final agent in widget.controller.agents)
+        if (agent.available) agent,
+    ];
+    final preferred = widget.controller.selectedAgentId;
+    final agentId =
+        _agentId ??
+        (preferred.isNotEmpty
+            ? preferred
+            : (agents.isNotEmpty ? agents.first.id : 'fake'));
+    await _guard(() async {
+      await widget.controller.createWorkflow(
+        WorkflowCreateParams(
+          name: name,
+          agentId: agentId,
+          projectPath: widget.controller.selectedProjectPath,
+          steps: steps,
+        ),
+      );
+      if (mounted) {
+        final extras = _drafts.skip(1).toList();
+        _name.clear();
+        _drafts.first.title.clear();
+        _drafts.first.prompt.clear();
+        _drafts.first.review = false;
+        _drafts = [_drafts.first];
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          for (final draft in extras) {
+            draft.dispose();
+          }
+        });
+      }
+    });
+  }
+
+  Widget _buildStepDraft(BuildContext context, int index) {
+    final colors = context.colors;
+    final draft = _drafts[index];
+    return Container(
+      margin: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+      padding: const EdgeInsets.all(AthenaSpacing.sm),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        borderRadius: BorderRadius.circular(AthenaRadius.md),
+        border: Border.all(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '步骤 ${index + 1}',
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+              _ActionButton(
+                key: ValueKey('workflow-step-review-$index'),
+                label: draft.review ? '人工审核：开' : '人工审核：关',
+                primary: draft.review,
+                onTap: () => setState(() => draft.review = !draft.review),
+              ),
+              if (_drafts.length > 1) ...[
+                const SizedBox(width: AthenaSpacing.xs),
+                _ActionButton(
+                  key: ValueKey('workflow-step-remove-$index'),
+                  label: '移除',
+                  onTap: () => _removeStep(index),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: ValueKey('workflow-step-title-$index'),
+            controller: draft.title,
+            hint: '步骤标题',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: ValueKey('workflow-step-prompt-$index'),
+            controller: draft.prompt,
+            hint: '发送给 Agent 的提示词',
+            minLines: 2,
+            maxLines: 4,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final runs = widget.controller.workflowRuns;
+    final agents = [
+      for (final agent in widget.controller.agents)
+        if (agent.available) agent,
+    ];
+    final preferred = widget.controller.selectedAgentId;
+    final selectedAgent =
+        _agentId ??
+        (preferred.isNotEmpty
+            ? preferred
+            : (agents.isNotEmpty ? agents.first.id : 'fake'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '工作流',
+                      style: AthenaTextStyles.bodyStrong.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  _ActionButton(
+                    key: const ValueKey('workflows-refresh'),
+                    label: '刷新',
+                    onTap: () => unawaited(_refresh()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              if (_loading && _definitions.isEmpty && runs.isEmpty)
+                const _PanelHint(text: '正在读取…')
+              else if (_definitions.isEmpty && runs.isEmpty)
+                const _PanelHint(text: '还没有工作流')
+              else ...[
+                for (final definition in _definitions)
+                  _WorkflowCard(
+                    key: ValueKey('workflow-${definition.id}'),
+                    definition: definition,
+                    busy: _busy,
+                    onRun: () => unawaited(
+                      _guard(() async {
+                        await widget.controller.runWorkflow(definition.id);
+                      }),
+                    ),
+                    onDelete: () => unawaited(
+                      _guard(
+                        () => widget.controller.deleteWorkflow(definition.id),
+                      ),
+                    ),
+                  ),
+              ],
+              if (runs.isNotEmpty) ...[
+                const SizedBox(height: AthenaSpacing.md),
+                Text(
+                  '运行记录',
+                  style: AthenaTextStyles.bodyStrong.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AthenaSpacing.sm),
+                for (final run in runs)
+                  _WorkflowRunCard(
+                    key: ValueKey('workflow-run-${run.id}'),
+                    run: run,
+                    busy: _busy,
+                    onApprove: () => unawaited(
+                      _guard(() async {
+                        await widget.controller.approveWorkflow(
+                          run.id,
+                          approved: true,
+                        );
+                      }),
+                    ),
+                    onReject: () => unawaited(
+                      _guard(() async {
+                        await widget.controller.approveWorkflow(
+                          run.id,
+                          approved: false,
+                        );
+                      }),
+                    ),
+                    onOpenSession: (sessionId) =>
+                        unawaited(widget.controller.selectSession(sessionId)),
+                  ),
+              ],
+              const SizedBox(height: AthenaSpacing.lg),
+              Text(
+                '新建工作流',
+                style: AthenaTextStyles.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              _panelTextField(
+                context,
+                key: const ValueKey('workflow-name'),
+                controller: _name,
+                hint: '工作流名称',
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              for (var index = 0; index < _drafts.length; index++)
+                _buildStepDraft(context, index),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _ActionButton(
+                  key: const ValueKey('workflow-add-step'),
+                  label: '+ 添加步骤',
+                  onTap: _addStep,
+                ),
+              ),
+              if (agents.isNotEmpty) ...[
+                const SizedBox(height: AthenaSpacing.sm),
+                Wrap(
+                  spacing: AthenaSpacing.xs,
+                  runSpacing: AthenaSpacing.xs,
+                  children: [
+                    for (final agent in agents)
+                      _AgentChip(
+                        label: agent.name,
+                        selected: agent.id == selectedAgent,
+                        onTap: () => setState(() => _agentId = agent.id),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: AthenaSpacing.sm),
+              Align(
+                alignment: Alignment.centerRight,
+                child: _ActionButton(
+                  key: const ValueKey('workflow-create'),
+                  label: _busy ? '保存中…' : '创建工作流',
+                  primary: true,
+                  onTap: () => unawaited(_create()),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WorkflowCard extends StatelessWidget {
+  const _WorkflowCard({
+    super.key,
+    required this.definition,
+    required this.busy,
+    required this.onRun,
+    required this.onDelete,
+  });
+
+  final WorkflowDefinition definition;
+  final bool busy;
+  final VoidCallback onRun;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AthenaSpacing.md),
+      padding: const EdgeInsets.all(AthenaSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        border: Border.all(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  definition.name,
+                  style: AthenaTextStyles.bodyStrong.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                definition.agentId,
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+          if (definition.description != null) ...[
+            const SizedBox(height: AthenaSpacing.xs),
+            Text(
+              definition.description!,
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: AthenaSpacing.sm),
+          for (var index = 0; index < definition.steps.length; index++) ...[
+            _WorkflowStepBox(index: index, step: definition.steps[index]),
+            if (index < definition.steps.length - 1)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
+                child: Row(
+                  children: [
+                    const SizedBox(width: AthenaSpacing.md),
+                    Container(
+                      width: AthenaSize.borderWidth,
+                      height: AthenaSpacing.lg,
+                      color: colors.borderStrong,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: AthenaSpacing.sm),
+          Row(
+            children: [
+              _ActionButton(
+                key: ValueKey('workflow-run-${definition.id}'),
+                label: '运行',
+                primary: true,
+                onTap: busy ? () {} : onRun,
+              ),
+              const SizedBox(width: AthenaSpacing.xs),
+              _ActionButton(
+                key: ValueKey('workflow-delete-${definition.id}'),
+                label: '删除',
+                onTap: busy ? () {} : onDelete,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkflowStepBox extends StatelessWidget {
+  const _WorkflowStepBox({required this.index, required this.step});
+
+  final int index;
+  final WorkflowStep step;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AthenaSpacing.sm,
+        vertical: AthenaSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: colors.bgRaised,
+        borderRadius: BorderRadius.circular(AthenaRadius.md),
+        border: Border.all(
+          color: step.review ? colors.attention : colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${index + 1}. ${step.title}',
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textPrimary,
+              ),
+            ),
+          ),
+          if (step.review)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AthenaSpacing.xs,
+                vertical: AthenaSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AthenaRadius.pill),
+                border: Border.all(
+                  color: colors.attention,
+                  width: AthenaSize.borderWidth,
+                ),
+              ),
+              child: Text(
+                '人工审核',
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.attention,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkflowRunCard extends StatelessWidget {
+  const _WorkflowRunCard({
+    super.key,
+    required this.run,
+    required this.busy,
+    required this.onApprove,
+    required this.onReject,
+    required this.onOpenSession,
+  });
+
+  final WorkflowRun run;
+  final bool busy;
+  final VoidCallback onApprove;
+  final VoidCallback onReject;
+  final ValueChanged<String> onOpenSession;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AthenaSpacing.md),
+      padding: const EdgeInsets.all(AthenaSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        border: Border.all(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  run.name,
+                  style: AthenaTextStyles.bodyStrong.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                _workflowRunStatusLabel(run.status),
+                style: AthenaTextStyles.caption.copyWith(
+                  color: _workflowRunStatusColor(context, run.status),
+                ),
+              ),
+            ],
+          ),
+          for (final step in run.steps)
+            Padding(
+              padding: const EdgeInsets.only(top: AthenaSpacing.xs),
+              child: Row(
+                children: [
+                  Text(
+                    _workflowStepMark(step.status),
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: _workflowStepColor(context, step.status),
+                    ),
+                  ),
+                  const SizedBox(width: AthenaSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      step.review ? '${step.title} · 人工审核' : step.title,
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (step.sessionId != null)
+                    _ActionButton(
+                      key: ValueKey(
+                        'workflow-open-session-${run.id}-${step.stepId}',
+                      ),
+                      label: '打开会话',
+                      onTap: () => onOpenSession(step.sessionId!),
+                    ),
+                ],
+              ),
+            ),
+          if (run.error != null) ...[
+            const SizedBox(height: AthenaSpacing.xs),
+            Text(
+              run.error!,
+              style: AthenaTextStyles.caption.copyWith(color: colors.danger),
+            ),
+          ],
+          if (run.status == WorkflowRunStatus.waitingReview) ...[
+            const SizedBox(height: AthenaSpacing.sm),
+            Row(
+              children: [
+                _ActionButton(
+                  key: ValueKey('workflow-approve-${run.id}'),
+                  label: '审核通过',
+                  primary: true,
+                  onTap: busy ? () {} : onApprove,
+                ),
+                const SizedBox(width: AthenaSpacing.xs),
+                _ActionButton(
+                  key: ValueKey('workflow-reject-${run.id}'),
+                  label: '驳回',
+                  onTap: busy ? () {} : onReject,
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
