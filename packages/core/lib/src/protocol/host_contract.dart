@@ -26,6 +26,17 @@ abstract final class HostMethods {
   static const String sessionsPrompt = 'sessions.prompt';
   static const String sessionsCancel = 'sessions.cancel';
   static const String permissionsRespond = 'permissions.respond';
+  static const String sessionsSideQuestion = 'sessions.sideQuestion';
+
+  // 工作台面板：文件、Git、终端。
+  static const String filesList = 'files.list';
+  static const String filesRead = 'files.read';
+  static const String filesWrite = 'files.write';
+  static const String filesSearch = 'files.search';
+  static const String gitStatus = 'git.status';
+  static const String gitDiff = 'git.diff';
+  static const String gitPr = 'git.pr';
+  static const String terminalRun = 'terminal.run';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

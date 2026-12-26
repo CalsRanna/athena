@@ -5,6 +5,8 @@ import 'package:athena_core/athena_core.dart';
 
 import 'driver/driver.dart';
 import 'driver/drivers.dart';
+import 'workspace_files.dart';
+import 'workspace_git.dart';
 import 'worktree.dart';
 
 export 'driver/driver.dart';
@@ -414,6 +416,139 @@ class AgentHost {
         '无法提交授权结果',
         formatPortErrorMessage(error),
       );
+    }
+  }
+
+  /// 会话当前工作目录：有 worktree 时用 worktree，否则用项目目录（或临时目录）。
+  String _workspaceRoot(_SessionState session) =>
+      session.worktree?.path ?? session.projectPath;
+
+  Future<T> _workspace<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on WorkspaceException catch (error) {
+      throw HostException(PortErrorCode.invalidParams, error.message);
+    }
+  }
+
+  /// 列出会话工作区某个目录下的文件与子目录。
+  Future<List<WorkspaceFile>> listFiles(FilesListParams params) {
+    final session = _requireSession(params.sessionId);
+    return _workspace(
+      () => listWorkspaceDirectory(_workspaceRoot(session), params.path),
+    );
+  }
+
+  /// 读取工作区文本文件。
+  Future<FileReadResult> readFile(FilesReadParams params) {
+    final session = _requireSession(params.sessionId);
+    return _workspace(
+      () => readWorkspaceFile(_workspaceRoot(session), params.path),
+    );
+  }
+
+  /// 保存工作区文本文件。
+  Future<void> writeFile(FilesWriteParams params) {
+    final session = _requireSession(params.sessionId);
+    return _workspace(
+      () =>
+          writeWorkspaceFile(_workspaceRoot(session), params.path, params.text),
+    );
+  }
+
+  /// 在工作区文本文件中搜索。
+  Future<List<FileSearchMatch>> searchFiles(FilesSearchParams params) {
+    final session = _requireSession(params.sessionId);
+    return _workspace(
+      () => searchWorkspaceFiles(
+        _workspaceRoot(session),
+        query: params.query,
+        caseSensitive: params.caseSensitive,
+      ),
+    );
+  }
+
+  /// 工作区 Git 状态与最近提交。
+  Future<GitStatusResult> gitStatus(GitStatusParams params) {
+    final session = _requireSession(params.sessionId);
+    return gitWorkspaceStatus(_workspaceRoot(session));
+  }
+
+  /// 工作区 unified diff。
+  Future<GitDiffResult> gitDiff(GitDiffParams params) {
+    final session = _requireSession(params.sessionId);
+    return gitWorkspaceDiff(
+      _workspaceRoot(session),
+      path: params.path,
+      staged: params.staged,
+    );
+  }
+
+  /// 当前分支关联的 Pull Request；未安装 `gh` 或没有 PR 时为 null。
+  Future<PullRequestInfo?> pullRequest(GitPullRequestParams params) {
+    final session = _requireSession(params.sessionId);
+    return gitWorkspacePullRequest(_workspaceRoot(session));
+  }
+
+  /// 在会话工作目录中执行一条 shell 命令。
+  Future<TerminalRunResult> runTerminal(TerminalRunParams params) {
+    final session = _requireSession(params.sessionId);
+    return _workspace(
+      () => runWorkspaceCommand(_workspaceRoot(session), params.command),
+    );
+  }
+
+  /// 旁路问答：用当前 Agent 在独立的一次性会话里回答，不写入主线程。
+  Future<SideQuestionResult> sideQuestion(SideQuestionParams params) async {
+    final session = _requireSession(params.sessionId);
+    final driver = _drivers[session.agentId];
+    if (driver == null) {
+      throw HostException(
+        PortErrorCode.invalidParams,
+        'Unknown agent: ${session.agentId}',
+      );
+    }
+    final question = params.question.trim();
+    if (question.isEmpty) {
+      throw const HostException(PortErrorCode.invalidParams, '问题不能为空');
+    }
+    AgentSession? temporary;
+    try {
+      temporary = await driver.start(cwd: _workspaceRoot(session));
+      final buffer = StringBuffer();
+      final errors = <String>[];
+      final events = temporary.runTurn(
+        AgentTurnInput(
+          text: question,
+          content: [TextUserContent(text: question)],
+        ),
+      );
+      await for (final event in events.timeout(const Duration(seconds: 120))) {
+        if (event is DriverTextDelta) {
+          buffer.write(event.text);
+        } else if (event is DriverError) {
+          errors.add(event.message);
+        } else if (event is DriverTurnEnded) {
+          break;
+        }
+      }
+      final answer = buffer.toString().trim();
+      if (answer.isEmpty) {
+        throw HostException(
+          PortErrorCode.internal,
+          errors.isEmpty ? 'Agent 没有返回回答' : errors.join('\n'),
+        );
+      }
+      return SideQuestionResult(answer: answer);
+    } on HostException {
+      rethrow;
+    } on Object catch (error) {
+      throw HostException(
+        PortErrorCode.internal,
+        formatPortErrorMessage(error),
+      );
+    } finally {
+      await temporary?.dispose();
     }
   }
 

@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 11 个方法（`agents.list` 与 `sessions.*`）；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 20 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`）及 `workspace_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -30,7 +30,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - daemon 已实现的 Host 方法：`agents.list`（返回 `AgentInfo[]`，含 PATH 可执行文件检测）、
   `sessions.list`、`sessions.create`、`sessions.fork`、`sessions.handoff`、`sessions.open`、
   `sessions.snapshot`、`sessions.watch`、`sessions.unwatch`、`sessions.prompt`、
-  `sessions.cancel`、`permissions.respond`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `sessions.cancel`、`permissions.respond`、`sessions.sideQuestion`、`files.list`、`files.read`、
+  `files.write`、`files.search`、`git.status`、`git.diff`、`git.pr`、`terminal.run`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -70,6 +71,18 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 与每个选项的一键按钮。Pi 与 Fake Agent 当前没有权限门控。
 
 `HostMethods.permissionsRespond = 'permissions.respond'`，参数 `PermissionsRespondParams`。
+
+### 工作台面板方法
+
+- `files.list`（`FilesListParams`：`sessionId`、可选相对路径 `path`）返回目录下的
+  `WorkspaceFile[]`（目录优先排序，隐藏 `.git` 等常见构建目录）。
+- `files.read` / `files.write` 读写会话工作区（有 worktree 时是 worktree）内的文本文件，
+  路径不允许越出工作区；读取上限 512 KB，二进制文件拒绝预览。
+- `files.search` 按行搜索文本文件（默认不区分大小写，最多 200 条命中）。
+- `git.status` 返回分支、porcelain 改动与最近 10 条提交；`git.diff` 返回 unified diff
+  （未跟踪文件合成新增 diff）；`git.pr` 通过 `gh pr view` 查询当前分支 PR，没有则返回 null。
+- `terminal.run` 在会话工作目录用非登录 shell 执行一条命令并返回退出码与合并输出（60 秒超时）。
+- `sessions.sideQuestion` 用当前会话的 Agent 在一次性独立会话中作答，不写入主线程。
 
 ### 插话、分叉与子会话
 

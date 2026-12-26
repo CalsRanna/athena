@@ -208,6 +208,47 @@ class DaemonServer {
           PermissionsRespondParams.fromJson(params),
         );
         return null;
+      case HostMethods.sessionsSideQuestion:
+        final result = await _agentHost.sideQuestion(
+          SideQuestionParams.fromJson(params),
+        );
+        return result.toJson();
+      case HostMethods.filesList:
+        final files = await _agentHost.listFiles(
+          FilesListParams.fromJson(params),
+        );
+        return files.map((file) => file.toJson()).toList();
+      case HostMethods.filesRead:
+        final file = await _agentHost.readFile(
+          FilesReadParams.fromJson(params),
+        );
+        return file.toJson();
+      case HostMethods.filesWrite:
+        await _agentHost.writeFile(FilesWriteParams.fromJson(params));
+        return null;
+      case HostMethods.filesSearch:
+        final matches = await _agentHost.searchFiles(
+          FilesSearchParams.fromJson(params),
+        );
+        return matches.map((match) => match.toJson()).toList();
+      case HostMethods.gitStatus:
+        final status = await _agentHost.gitStatus(
+          GitStatusParams.fromJson(params),
+        );
+        return status.toJson();
+      case HostMethods.gitDiff:
+        final diff = await _agentHost.gitDiff(GitDiffParams.fromJson(params));
+        return diff.toJson();
+      case HostMethods.gitPr:
+        final pr = await _agentHost.pullRequest(
+          GitPullRequestParams.fromJson(params),
+        );
+        return pr?.toJson();
+      case HostMethods.terminalRun:
+        final result = await _agentHost.runTerminal(
+          TerminalRunParams.fromJson(params),
+        );
+        return result.toJson();
       default:
         throw HostException(
           PortErrorCode.unknownMethod,
