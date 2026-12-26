@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:highlight/highlight.dart' as hl;
 import 'package:markdown/markdown.dart' as md;
 
+import 'components/athena_icon_button.dart';
 import 'theme/athena_tokens.dart';
 import 'tokens/athena_colors.dart';
+import 'tokens/athena_motion.dart';
 import 'tokens/athena_radius.dart';
 import 'tokens/athena_sizes.dart';
 import 'tokens/athena_spacing.dart';
@@ -23,7 +28,7 @@ class AthenaMarkdown extends StatelessWidget {
 
   final String data;
 
-  /// 正文字体；省略时使用 [AthenaTextStyles.body]。
+  /// 正文字体；省略时使用 [AthenaTextStyles.prose]。
   final TextStyle? baseStyle;
 
   final bool selectable;
@@ -31,14 +36,14 @@ class AthenaMarkdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final base = (baseStyle ?? AthenaTextStyles.body).copyWith(
+    final base = (baseStyle ?? AthenaTextStyles.prose).copyWith(
       color: baseStyle?.color ?? colors.textPrimary,
     );
     return MarkdownBody(
       data: data,
       selectable: selectable,
       styleSheet: _styleSheet(context, base),
-      builders: {'pre': _CodeBlockBuilder()},
+      builders: {'pre': _CodeBlockBuilder(), 'code': _InlineCodeBuilder()},
       softLineBreak: true,
     );
   }
@@ -47,28 +52,26 @@ class AthenaMarkdown extends StatelessWidget {
 MarkdownStyleSheet _styleSheet(BuildContext context, TextStyle base) {
   final colors = context.colors;
   final defaults = MarkdownStyleSheet.fromTheme(Theme.of(context));
+  final linkStyle = base.copyWith(
+    color: colors.textPrimary,
+    decoration: TextDecoration.underline,
+    decorationColor: colors.borderStrong,
+    decorationThickness: 1,
+  );
   return defaults.copyWith(
     p: base,
-    a: base.copyWith(
-      color: colors.controlOn,
-      decoration: TextDecoration.underline,
-      decorationColor: colors.controlOn,
-    ),
+    a: linkStyle,
     em: base.copyWith(fontStyle: FontStyle.italic),
     strong: base.copyWith(fontWeight: AthenaFontWeight.semibold),
     del: base.copyWith(decoration: TextDecoration.lineThrough),
-    code: AthenaTextStyles.codeSmall.copyWith(
-      color: colors.textPrimary,
-      backgroundColor: colors.bgSubtle,
-    ),
+    code: AthenaTextStyles.codeInline.copyWith(color: colors.codeInline),
     blockquote: base.copyWith(color: colors.textSecondary),
     blockquotePadding: const EdgeInsets.symmetric(
       horizontal: AthenaSpacing.md,
-      vertical: AthenaSpacing.sm,
+      vertical: AthenaSpacing.xs,
     ),
     blockquoteDecoration: BoxDecoration(
-      color: colors.bgSubtle,
-      borderRadius: BorderRadius.circular(AthenaRadius.sm),
+      color: AthenaColors.transparent,
       border: Border(
         left: BorderSide(
           color: colors.borderStrong,
@@ -76,27 +79,33 @@ MarkdownStyleSheet _styleSheet(BuildContext context, TextStyle base) {
         ),
       ),
     ),
-    h1: AthenaTextStyles.heading.copyWith(color: colors.textPrimary),
+    h1: AthenaTextStyles.heading.copyWith(
+      color: colors.textPrimary,
+      fontWeight: AthenaFontWeight.bold,
+    ),
     h2: AthenaTextStyles.title.copyWith(color: colors.textPrimary),
-    h3: AthenaTextStyles.bodyStrong.copyWith(color: colors.textPrimary),
-    h4: AthenaTextStyles.bodyStrong.copyWith(color: colors.textPrimary),
+    h3: AthenaTextStyles.titleSmall.copyWith(color: colors.textPrimary),
+    h4: base.copyWith(
+      fontWeight: AthenaFontWeight.semibold,
+      color: colors.textPrimary,
+    ),
     h5: AthenaTextStyles.label.copyWith(color: colors.textSecondary),
     h6: AthenaTextStyles.label.copyWith(color: colors.textTertiary),
     h1Padding: const EdgeInsets.only(
-      top: AthenaSpacing.md,
+      top: AthenaSpacing.lg,
       bottom: AthenaSpacing.xs,
     ),
     h2Padding: const EdgeInsets.only(
-      top: AthenaSpacing.md,
+      top: AthenaSpacing.lg,
       bottom: AthenaSpacing.xs,
     ),
     h3Padding: const EdgeInsets.only(
-      top: AthenaSpacing.sm,
+      top: AthenaSpacing.md,
       bottom: AthenaSpacing.xs,
     ),
     h4Padding: const EdgeInsets.only(
       top: AthenaSpacing.sm,
-      bottom: AthenaSpacing.xs,
+      bottom: AthenaSpacing.xxs,
     ),
     h5Padding: const EdgeInsets.only(top: AthenaSpacing.xs),
     h6Padding: const EdgeInsets.only(top: AthenaSpacing.xs),
@@ -111,19 +120,29 @@ MarkdownStyleSheet _styleSheet(BuildContext context, TextStyle base) {
     ),
     tableBody: base,
     tableHeadAlign: TextAlign.start,
-    tableBorder: TableBorder.all(
-      color: colors.borderDefault,
-      width: AthenaSize.borderWidth,
+    tableBorder: TableBorder(
+      top: BorderSide(
+        color: colors.borderDefault,
+        width: AthenaSize.borderWidth,
+      ),
+      bottom: BorderSide(
+        color: colors.borderDefault,
+        width: AthenaSize.borderWidth,
+      ),
+      horizontalInside: BorderSide(
+        color: colors.borderSubtle,
+        width: AthenaSize.borderWidth,
+      ),
     ),
     tableCellsPadding: const EdgeInsets.symmetric(
-      horizontal: AthenaSpacing.sm,
-      vertical: AthenaSpacing.xs,
+      horizontal: AthenaSpacing.md,
+      vertical: AthenaSpacing.sm2,
     ),
     tableHeadCellsPadding: const EdgeInsets.symmetric(
-      horizontal: AthenaSpacing.sm,
-      vertical: AthenaSpacing.xs,
+      horizontal: AthenaSpacing.md,
+      vertical: AthenaSpacing.sm2,
     ),
-    tableHeadCellsDecoration: BoxDecoration(color: colors.bgSubtle),
+    tableHeadCellsDecoration: const BoxDecoration(),
     tableColumnWidth: const IntrinsicColumnWidth(),
     codeblockPadding: EdgeInsets.zero,
     codeblockDecoration: const BoxDecoration(),
@@ -137,6 +156,33 @@ MarkdownStyleSheet _styleSheet(BuildContext context, TextStyle base) {
       ),
     ),
   );
+}
+
+/// 行内代码：圆角浅橙底 + 橙褐色等宽文字（对齐 Kettu）。
+class _InlineCodeBuilder extends MarkdownElementBuilder {
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AthenaSpacing.xs,
+        vertical: AthenaSpacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: colors.bgCodeInline,
+        borderRadius: BorderRadius.circular(AthenaRadius.sm),
+      ),
+      child: Text(
+        element.textContent,
+        style: AthenaTextStyles.codeInline.copyWith(color: colors.codeInline),
+      ),
+    );
+  }
 }
 
 /// 把 Markdown 的 `pre` 块渲染成带语法高亮的等宽代码块。
@@ -168,35 +214,104 @@ class _CodeBlockBuilder extends MarkdownElementBuilder {
   }
 }
 
-class _AthenaCodeBlock extends StatelessWidget {
+class _AthenaCodeBlock extends StatefulWidget {
   const _AthenaCodeBlock({required this.code, this.language});
 
   final String code;
   final String? language;
 
   @override
+  State<_AthenaCodeBlock> createState() => _AthenaCodeBlockState();
+}
+
+class _AthenaCodeBlockState extends State<_AthenaCodeBlock> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _resetTimer?.cancel();
+    _resetTimer = Timer(AthenaMotion.slower * 3, () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final codeStyle = AthenaTextStyles.code.copyWith(color: colors.textPrimary);
+    final language = widget.language?.trim();
     return Container(
       width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
       decoration: BoxDecoration(
-        color: colors.bgSubtle,
-        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        color: colors.bgCodeBlock,
+        borderRadius: BorderRadius.circular(AthenaRadius.xl),
         border: Border.all(
           color: colors.borderSubtle,
-          width: AthenaSize.borderWidth,
+          width: AthenaSize.hairline,
         ),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.all(AthenaSpacing.md),
-        child: SelectableText.rich(
-          TextSpan(
-            style: codeStyle,
-            children: _highlightSpans(context, code, language),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: AthenaSpacing.xxl2 + AthenaSpacing.xs,
+            padding: const EdgeInsets.only(
+              left: AthenaSpacing.md,
+              right: AthenaSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: colors.borderSubtle,
+                  width: AthenaSize.hairline,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    (language == null || language.isEmpty)
+                        ? 'code'
+                        : language.toLowerCase(),
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ),
+                AthenaIconButton(
+                  icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+                  tooltip: _copied ? '已复制' : '复制代码',
+                  size: AthenaSize.controlSm,
+                  iconSize: AthenaSize.iconSm,
+                  color: _copied ? colors.success : colors.iconDefault,
+                  onPressed: _copy,
+                ),
+              ],
+            ),
           ),
-        ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            child: SelectableText.rich(
+              TextSpan(
+                style: codeStyle,
+                children: _highlightSpans(context, widget.code, language),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

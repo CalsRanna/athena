@@ -5,6 +5,9 @@ abstract final class AthenaRadius {
   /// `--radius-xs`
   static const double xs = 2;
 
+  /// 3px，行内代码等极小圆角。
+  static const double xxs = 3;
+
   /// `--radius-sm`
   static const double sm = 4;
 
@@ -14,13 +17,16 @@ abstract final class AthenaRadius {
   /// `--radius-lg`
   static const double lg = 6;
 
-  /// `--radius-xl`
+  /// 8px，侧栏行与分段控件轨道（`--sidebar-item-radius`）。
+  static const double row = 8;
+
+  /// `--radius-xl` / 按钮与代码块。
   static const double xl = 10;
 
-  /// `--radius-card` / `--radius-modal`
+  /// `--radius-card` / `--radius-modal` / 用户气泡。
   static const double xxl = 12;
 
-  /// `--radius-dialog`
+  /// `--radius-dialog` / 输入框卡片（16px）。
   static const double dialog = 16;
 
   /// `--radius-pill`

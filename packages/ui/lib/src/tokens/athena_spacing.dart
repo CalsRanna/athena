@@ -2,11 +2,20 @@
 abstract final class AthenaSpacing {
   static const double none = 0;
 
+  /// 2px，发丝级间距。
+  static const double xxs = 2;
+
   /// `--space-1` / 4px
   static const double xs = 4;
 
+  /// 6px，图标与文字之间的紧间距。
+  static const double xs2 = 6;
+
   /// `--space-2` / 8px
   static const double sm = 8;
+
+  /// 10px。
+  static const double sm2 = 10;
 
   /// `--space-3` / 12px
   static const double md = 12;
@@ -21,5 +30,14 @@ abstract final class AthenaSpacing {
   static const double xxl = 24;
 
   /// 24px 之外的下一档。
+  static const double xxl2 = 28;
+
+  /// 32px。
   static const double xxxl = 32;
+
+  /// 40px。
+  static const double xxxxl = 40;
+
+  /// 48px。
+  static const double huge = 48;
 }

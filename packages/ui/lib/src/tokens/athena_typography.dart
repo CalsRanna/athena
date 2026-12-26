@@ -22,6 +22,14 @@ abstract final class AthenaFontWeight {
 /// 样式本身不含颜色，使用时用 `context.colors` 取色：
 /// `AthenaTextStyles.body.copyWith(color: context.colors.textPrimary)`。
 abstract final class AthenaTextStyles {
+  /// 11/14，极小标签。
+  static const TextStyle micro = TextStyle(
+    fontFamily: AthenaFontFamily.sans,
+    fontSize: 11,
+    height: 14 / 11,
+    fontWeight: AthenaFontWeight.normal,
+  );
+
   /// 12/16，辅助说明。
   static const TextStyle caption = TextStyle(
     fontFamily: AthenaFontFamily.sans,
@@ -30,7 +38,15 @@ abstract final class AthenaTextStyles {
     fontWeight: AthenaFontWeight.normal,
   );
 
-  /// 13/18，控件内文字。
+  /// 12/16，加粗辅助说明。
+  static const TextStyle captionStrong = TextStyle(
+    fontFamily: AthenaFontFamily.sans,
+    fontSize: 12,
+    height: 16 / 12,
+    fontWeight: AthenaFontWeight.medium,
+  );
+
+  /// 13/18，控件内文字（Kettu `--ui-size`）。
   static const TextStyle label = TextStyle(
     fontFamily: AthenaFontFamily.sans,
     fontSize: 13,
@@ -38,11 +54,27 @@ abstract final class AthenaTextStyles {
     fontWeight: AthenaFontWeight.medium,
   );
 
+  /// 13/18，普通字重控件文字。
+  static const TextStyle ui = TextStyle(
+    fontFamily: AthenaFontFamily.sans,
+    fontSize: 13,
+    height: 18 / 13,
+    fontWeight: AthenaFontWeight.normal,
+  );
+
   /// 14/20，正文。
   static const TextStyle body = TextStyle(
     fontFamily: AthenaFontFamily.sans,
     fontSize: 14,
     height: 20 / 14,
+    fontWeight: AthenaFontWeight.normal,
+  );
+
+  /// 14/22，会话正文（Kettu `--line-height-prose` 1.6）。
+  static const TextStyle prose = TextStyle(
+    fontFamily: AthenaFontFamily.sans,
+    fontSize: 14,
+    height: 22 / 14,
     fontWeight: AthenaFontWeight.normal,
   );
 
@@ -54,6 +86,14 @@ abstract final class AthenaTextStyles {
     fontWeight: AthenaFontWeight.semibold,
   );
 
+  /// 15/20，小标题。
+  static const TextStyle titleSmall = TextStyle(
+    fontFamily: AthenaFontFamily.sans,
+    fontSize: 15,
+    height: 20 / 15,
+    fontWeight: AthenaFontWeight.semibold,
+  );
+
   /// 18/24，区块标题。
   static const TextStyle title = TextStyle(
     fontFamily: AthenaFontFamily.sans,
@@ -62,12 +102,12 @@ abstract final class AthenaTextStyles {
     fontWeight: AthenaFontWeight.semibold,
   );
 
-  /// 24/32，页面标题。
+  /// 22/28，页面标题。
   static const TextStyle heading = TextStyle(
     fontFamily: AthenaFontFamily.sans,
-    fontSize: 24,
-    height: 32 / 24,
-    fontWeight: AthenaFontWeight.semibold,
+    fontSize: 22,
+    height: 28 / 22,
+    fontWeight: AthenaFontWeight.bold,
   );
 
   /// 13/20，等宽代码。
@@ -83,6 +123,14 @@ abstract final class AthenaTextStyles {
     fontFamily: AthenaFontFamily.mono,
     fontSize: 12,
     height: 16 / 12,
+    fontWeight: AthenaFontWeight.normal,
+  );
+
+  /// 12/20，行内代码。
+  static const TextStyle codeInline = TextStyle(
+    fontFamily: AthenaFontFamily.mono,
+    fontSize: 12.5,
+    height: 20 / 12.5,
     fontWeight: AthenaFontWeight.normal,
   );
 }

@@ -68,6 +68,7 @@ class _AthenaAppState extends State<AthenaApp> {
             theme: AthenaTheme.light(),
             darkTheme: AthenaTheme.dark(),
             themeMode: _themeController.mode,
+            debugShowCheckedModeBanner: false,
             home: widget.home ?? const AthenaWorkbenchPage(),
           ),
         ),

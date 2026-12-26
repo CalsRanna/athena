@@ -11,12 +11,31 @@ token 的数值与命名对齐 Kettu `src/renderer/src/styles/tokens.css` 与
 
 | 类别 | 入口 | 说明 |
 |---|---|---|
-| 颜色（随主题） | `AthenaColors.light` / `AthenaColors.dark` | 语义色板：背景、边框、文本、语法高亮、强调与状态、Diff；通过 `context.colors` 读取 |
-| 间距 | `AthenaSpacing` | 4px 栅格：`none`、`xs`(4) 到 `xxxl`(32) |
-| 圆角 | `AthenaRadius` | `none`、`xs`(2) 到 `xxl`(12)、`dialog`(16)、`pill` |
-| 尺寸 | `AthenaSize` | 控件高度 `controlSm/Md/Lg`、图标 `iconSm/Md/Lg/Xl`、描边宽度 |
+| 颜色（随主题） | `AthenaColors.light` / `AthenaColors.dark` | 语义色板：背景、边框、文本、语法高亮、强调与状态、气泡、代码块、分段控件、输入框卡片、Agent 与项目标记色、Diff；通过 `context.colors` 读取 |
+| 阴影 | `AthenaShadows` | 卡片、抬起行、弹层、对话框、输入框卡片、通知与焦点光环，按主题自动取亮/暗数值 |
+| 间距 | `AthenaSpacing` | 4px 栅格：`none`、`xxs`(2)、`xs`(4)、`xs2`(6)、`sm`(8)、`sm2`(10)、`md`(12) 到 `huge`(48) |
+| 圆角 | `AthenaRadius` | `none`、`xs`(2)、`xxs`(3)、`sm`(4) 到 `xxl`(12)、`dialog`(16)、`pill` |
+| 尺寸 | `AthenaSize` | 控件高度 `controlSm/Md/Lg`、按钮 `buttonHeight`、顶栏 `topBarHeight`、侧栏 `sidebarWidth`、会话列 `threadColumnWidth`、输入卡片 `composerMaxWidth`、图标与描边宽度 |
 | 动效 | `AthenaMotion` | 时长 `instant` 到 `slower`；曲线 `standard`、`outQuart`、`outExpo`、`fold`、`linear` |
-| 字体与字阶 | `AthenaFontFamily`、`AthenaFontWeight`、`AthenaTextStyles` | 字族、字重与 `caption`/`label`/`body`/`bodyStrong`/`title`/`heading`/`code`/`codeSmall` |
+| 字体与字阶 | `AthenaFontFamily`、`AthenaFontWeight`、`AthenaTextStyles` | 字族、字重与 `micro`/`caption`/`label`/`ui`/`body`/`prose`/`bodyStrong`/`titleSmall`/`title`/`heading`/`code`/`codeSmall`/`codeInline` |
+
+## 通用组件
+
+`packages/ui/lib/src/components/` 提供与 Kettu 观感一致的通用控件，供 `apps/desktop`
+与各面板直接复用：
+
+| 组件 | 说明 |
+|---|---|
+| `AthenaButton` | 主按钮 / 次按钮 / 幽灵 / 浅底 / 危险五种变体，两档尺寸，带悬停、按下与焦点反馈 |
+| `AthenaIconButton` | 方形图标按钮，悬停浅底、可选中；支持提示文案 |
+| `AthenaPressable` | 无 Material 水波纹的交互容器，向构建函数暴露悬停/按下/焦点状态 |
+| `AthenaAgentMark`、`AthenaBrandMark`、`AthenaSpinner`、`AthenaStatusDot` | Agent 星芒/图标、品牌标记、加载环与状态圆点 |
+| `AthenaCard`、`AthenaDialog` | 卡片容器与模态对话框外壳（遮罩、标题、滚动内容、动作区） |
+| `AthenaTextField`、`athenaInputDecoration` | 统一输入框外观 |
+| `AthenaSegmented`、`AthenaTabBar` | 分段控件与标签栏 |
+| `AthenaKbd`、`AthenaKeycap`、`AthenaTooltip` | 快捷键提示、键帽与轻量提示封装 |
+
+主题（`AthenaTheme`）同时配置了文本层级、工具提示、滚动条、选区与输入框装饰。
 
 ## 使用方式
 

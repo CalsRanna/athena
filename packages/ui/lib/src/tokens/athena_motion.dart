@@ -8,9 +8,17 @@ abstract final class AthenaMotion {
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration md = Duration(milliseconds: 160);
   static const Duration base = Duration(milliseconds: 180);
+  static const Duration frameRise = Duration(milliseconds: 200);
   static const Duration slow = Duration(milliseconds: 220);
   static const Duration lg = Duration(milliseconds: 260);
   static const Duration slower = Duration(milliseconds: 450);
+  static const Duration pulse = Duration(milliseconds: 1400);
+
+  /// 悬停提示出现前的延迟。
+  static const Duration tooltipWait = Duration(milliseconds: 350);
+
+  /// 流式文字光标的呼吸周期。
+  static const Duration caret = Duration(milliseconds: 1000);
 
   /// 标准缓动（`--ease-out-quint`）。
   static const Curve standard = Cubic(0.22, 1, 0.36, 1);
