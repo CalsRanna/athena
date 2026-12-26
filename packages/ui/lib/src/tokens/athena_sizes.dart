@@ -14,6 +14,9 @@ abstract final class AthenaSize {
   /// 会话侧栏宽度。
   static const double sidebarWidth = 240;
 
+  /// 右侧 Diff 审查面板宽度。
+  static const double diffPanelWidth = 420;
+
   /// 描边宽度（`--border-width*`）。
   static const double borderWidth = 1;
   static const double borderWidthStrong = 1.5;

@@ -32,6 +32,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
   String _lastSignature = '';
+  bool _showDiffPanel = false;
 
   /// 距底部超过该距离时不再自动跟随新消息。
   static const double _autoScrollThreshold = 80;
@@ -82,6 +83,10 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     _ => entry.id,
   };
 
+  void _toggleDiffPanel() {
+    setState(() => _showDiffPanel = !_showDiffPanel);
+  }
+
   void _send() {
     final text = _composer.text;
     if (text.trim().isEmpty) return;
@@ -112,6 +117,8 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
               composer: _composer,
               scroll: _scroll,
               onSend: _send,
+              showDiffPanel: _showDiffPanel,
+              onToggleDiffPanel: _toggleDiffPanel,
             ),
           },
         );
@@ -126,15 +133,20 @@ class _ConnectedWorkbench extends StatelessWidget {
     required this.composer,
     required this.scroll,
     required this.onSend,
+    required this.showDiffPanel,
+    required this.onToggleDiffPanel,
   });
 
   final WorkbenchController controller;
   final TextEditingController composer;
   final ScrollController scroll;
   final VoidCallback onSend;
+  final bool showDiffPanel;
+  final VoidCallback onToggleDiffPanel;
 
   @override
   Widget build(BuildContext context) {
+    final diffs = _collectSessionDiffs(controller.snapshot);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -145,8 +157,12 @@ class _ConnectedWorkbench extends StatelessWidget {
             composer: composer,
             scroll: scroll,
             onSend: onSend,
+            showDiffPanel: showDiffPanel,
+            onToggleDiffPanel: onToggleDiffPanel,
+            diffCount: diffs.length,
           ),
         ),
+        if (showDiffPanel) _DiffPanel(diffs: diffs),
       ],
     );
   }
@@ -382,12 +398,18 @@ class _MainPane extends StatelessWidget {
     required this.composer,
     required this.scroll,
     required this.onSend,
+    required this.showDiffPanel,
+    required this.onToggleDiffPanel,
+    required this.diffCount,
   });
 
   final WorkbenchController controller;
   final TextEditingController composer;
   final ScrollController scroll;
   final VoidCallback onSend;
+  final bool showDiffPanel;
+  final VoidCallback onToggleDiffPanel;
+  final int diffCount;
 
   @override
   Widget build(BuildContext context) {
@@ -410,54 +432,66 @@ class _MainPane extends StatelessWidget {
               ),
             ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AthenaTextStyles.title.copyWith(
-                        color: colors.textPrimary,
-                      ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 320;
+              return Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AthenaTextStyles.title.copyWith(
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        if (snapshot != null) ...[
+                          const SizedBox(height: AthenaSpacing.xs),
+                          Text(
+                            snapshot.session.projectPath,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AthenaTextStyles.caption.copyWith(
+                              color: colors.textTertiary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    if (snapshot != null) ...[
-                      const SizedBox(height: AthenaSpacing.xs),
+                  ),
+                  if (snapshot != null) ...[
+                    _ActionButton(
+                      label: showDiffPanel ? '隐藏 Diff' : 'Diff ($diffCount)',
+                      onTap: onToggleDiffPanel,
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(width: AthenaSpacing.sm),
                       Text(
-                        snapshot.session.projectPath,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        sessionStatusLabel(snapshot.session.status),
+                        style: AthenaTextStyles.caption.copyWith(
+                          color: _sessionStatusColor(
+                            context,
+                            snapshot.session.status,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AthenaSpacing.sm),
+                      Text(
+                        snapshot.session.agentId,
                         style: AthenaTextStyles.caption.copyWith(
                           color: colors.textTertiary,
                         ),
                       ),
                     ],
                   ],
-                ),
-              ),
-              if (snapshot != null) ...[
-                Text(
-                  sessionStatusLabel(snapshot.session.status),
-                  style: AthenaTextStyles.caption.copyWith(
-                    color: _sessionStatusColor(
-                      context,
-                      snapshot.session.status,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AthenaSpacing.sm),
-                Text(
-                  snapshot.session.agentId,
-                  style: AthenaTextStyles.caption.copyWith(
-                    color: colors.textTertiary,
-                  ),
-                ),
-              ],
-            ],
+                ],
+              );
+            },
           ),
         ),
         if (controller.actionError != null)
@@ -491,6 +525,176 @@ class _MainPane extends StatelessWidget {
         ),
         _Composer(controller: controller, composer: composer, onSend: onSend),
       ],
+    );
+  }
+}
+
+class _SessionDiffItem {
+  const _SessionDiffItem({
+    this.path,
+    this.oldText,
+    this.newText,
+    this.unifiedText,
+  });
+
+  final String? path;
+  final String? oldText;
+  final String? newText;
+  final String? unifiedText;
+}
+
+List<_SessionDiffItem> _collectSessionDiffs(SessionSnapshot? snapshot) {
+  if (snapshot == null) return const [];
+  final items = <_SessionDiffItem>[];
+  for (final entry in snapshot.entries) {
+    if (entry is! ToolEntry) continue;
+    for (final content in entry.content) {
+      switch (content) {
+        case DiffToolContent(:final path, :final oldText, :final newText):
+          items.add(
+            _SessionDiffItem(path: path, oldText: oldText, newText: newText),
+          );
+        case MarkdownToolContent(:final markdown):
+          if (!_looksLikeUnifiedDiff(markdown)) break;
+          final lines = markdown.split('\n');
+          String? path;
+          var unified = markdown;
+          if (lines.isNotEmpty &&
+              !lines.first.startsWith('@@') &&
+              !lines.first.startsWith('+') &&
+              !lines.first.startsWith('-') &&
+              !lines.first.startsWith('diff ')) {
+            path = lines.first.trim();
+            unified = lines.skip(1).join('\n');
+          }
+          items.add(_SessionDiffItem(path: path, unifiedText: unified));
+        case RefToolContent():
+          break;
+      }
+    }
+  }
+  return items;
+}
+
+class _DiffPanel extends StatelessWidget {
+  const _DiffPanel({required this.diffs});
+
+  final List<_SessionDiffItem> diffs;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      width: AthenaSize.diffPanelWidth,
+      decoration: BoxDecoration(
+        color: colors.bgSidebar,
+        border: Border(
+          left: BorderSide(
+            color: colors.borderSubtle,
+            width: AthenaSize.borderWidth,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AthenaSpacing.lg,
+              vertical: AthenaSpacing.md,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Diff 审查',
+                    style: AthenaTextStyles.bodyStrong.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${diffs.length} 处改动',
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: diffs.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(AthenaSpacing.lg),
+                    child: Text(
+                      '本次会话还没有文件改动',
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(
+                      AthenaSpacing.md,
+                      AthenaSpacing.none,
+                      AthenaSpacing.md,
+                      AthenaSpacing.lg,
+                    ),
+                    itemCount: diffs.length,
+                    itemBuilder: (context, index) {
+                      final item = diffs[index];
+                      return Padding(
+                        key: ValueKey('diff-$index-${item.path ?? ''}'),
+                        padding: const EdgeInsets.only(
+                          bottom: AthenaSpacing.md,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(AthenaSpacing.md),
+                          decoration: BoxDecoration(
+                            color: colors.bgSurface,
+                            borderRadius: BorderRadius.circular(
+                              AthenaRadius.lg,
+                            ),
+                            border: Border.all(
+                              color: colors.borderDefault,
+                              width: AthenaSize.borderWidth,
+                            ),
+                          ),
+                          child: _buildItem(context, item),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildItem(BuildContext context, _SessionDiffItem item) {
+    final colors = context.colors;
+    final unified = item.unifiedText;
+    if (unified != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (item.path != null) ...[
+            Text(
+              item.path!,
+              style: AthenaTextStyles.codeSmall.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+            if (unified.isNotEmpty) const SizedBox(height: AthenaSpacing.xs),
+          ],
+          if (unified.isNotEmpty) _UnifiedDiffCard(text: unified),
+        ],
+      );
+    }
+    return _DiffCard(
+      path: item.path ?? '',
+      oldText: item.oldText,
+      newText: item.newText ?? '',
     );
   }
 }
