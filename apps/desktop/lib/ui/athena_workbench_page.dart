@@ -5040,6 +5040,7 @@ class _RemotePanelState extends State<_RemotePanel> {
   final TextEditingController _sshPort = TextEditingController();
   final TextEditingController _localPort = TextEditingController(text: '4567');
   final TextEditingController _remotePort = TextEditingController(text: '4567');
+  final TextEditingController _sshRepo = TextEditingController();
   RemoteStatus? _status;
   List<SshTargetInfo> _targets = const [];
   bool _loading = true;
@@ -5063,6 +5064,7 @@ class _RemotePanelState extends State<_RemotePanel> {
     _sshPort.dispose();
     _localPort.dispose();
     _remotePort.dispose();
+    _sshRepo.dispose();
     super.dispose();
   }
 
@@ -5173,12 +5175,16 @@ class _RemotePanelState extends State<_RemotePanel> {
           sshPort: sshPort,
           localPort: localPort,
           remotePort: remotePort,
+          remoteRepoPath: _sshRepo.text.trim().isEmpty
+              ? null
+              : _sshRepo.text.trim(),
         ),
       );
       _sshName.clear();
       _sshHost.clear();
       _sshUser.clear();
       _sshPort.clear();
+      _sshRepo.clear();
       _message = '已添加远程主机：${target.name}';
     });
   }
@@ -5204,6 +5210,21 @@ class _RemotePanelState extends State<_RemotePanel> {
             '隧道${result.running ? '已开启' : '开启失败'}：${target.name}'
             '（本地 ${result.localPort} → 远端 ${result.remotePort}）';
       }
+    });
+  }
+
+  Future<void> _deploySshTarget(SshTargetInfo target) async {
+    _message = null;
+    await _run(() async {
+      final result = await widget.controller.deploySshTarget(target.id);
+      if (!result.ok) {
+        _message = '部署失败：${result.output}';
+        return;
+      }
+      final tunnel = await widget.controller.openSshTunnel(target.id);
+      _message =
+          '部署成功并${tunnel.running ? '已开启隧道' : '未开启隧道'}'
+          '（token ${result.token}）';
     });
   }
 
@@ -5279,6 +5300,8 @@ class _RemotePanelState extends State<_RemotePanel> {
                   ' · 本地 ${target.localPort} → 远端 ${target.remotePort}',
                   style: caption,
                 ),
+                if (target.remoteRepoPath != null)
+                  Text('远端仓库：${target.remoteRepoPath}', style: caption),
                 const SizedBox(height: AthenaSpacing.sm),
                 Wrap(
                   spacing: AthenaSpacing.xs,
@@ -5298,6 +5321,14 @@ class _RemotePanelState extends State<_RemotePanel> {
                       onTap: _busy
                           ? () {}
                           : () => unawaited(_toggleSshTunnel(target)),
+                    ),
+                    _ActionButton(
+                      key: ValueKey('ssh-target-deploy-${target.id}'),
+                      label: '部署并连接',
+                      primary: true,
+                      onTap: _busy
+                          ? () {}
+                          : () => unawaited(_deploySshTarget(target)),
                     ),
                     _ActionButton(
                       key: ValueKey('ssh-target-delete-${target.id}'),
@@ -5359,6 +5390,13 @@ class _RemotePanelState extends State<_RemotePanel> {
             ),
           ),
         ],
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      _panelTextField(
+        context,
+        key: const ValueKey('ssh-target-repo'),
+        controller: _sshRepo,
+        hint: '远端仓库路径（部署用，可选，默认 ~/.athena/athena）',
       ),
       const SizedBox(height: AthenaSpacing.xs),
       Align(

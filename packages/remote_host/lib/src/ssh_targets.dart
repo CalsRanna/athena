@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:athena_core/athena_core.dart';
 
@@ -54,6 +55,7 @@ class _StoredTarget {
     required this.localPort,
     required this.remotePort,
     required this.createdAt,
+    required this.remoteRepoPath,
   });
 
   factory _StoredTarget.fromJson(JsonMap json) => _StoredTarget(
@@ -65,6 +67,7 @@ class _StoredTarget {
     localPort: jsonInt(json, 'localPort'),
     remotePort: jsonInt(json, 'remotePort'),
     createdAt: jsonIntOrNull(json, 'createdAt') ?? 0,
+    remoteRepoPath: jsonStringOrNull(json, 'remoteRepoPath'),
   );
 
   final String id;
@@ -75,6 +78,7 @@ class _StoredTarget {
   final int localPort;
   final int remotePort;
   final int createdAt;
+  final String? remoteRepoPath;
 
   SshTarget get sshTarget => SshTarget(host: host, user: user, port: sshPort);
 
@@ -87,6 +91,7 @@ class _StoredTarget {
     'localPort': localPort,
     'remotePort': remotePort,
     'createdAt': createdAt,
+    ...withOptional({}, 'remoteRepoPath', remoteRepoPath),
   };
 }
 
@@ -113,6 +118,7 @@ class SshTargetManager {
   final int Function() _now;
   final Map<String, _StoredTarget> _targets = {};
   final Map<String, TunnelHandle> _tunnels = {};
+  final Random _random = Random.secure();
   int _sequence = 0;
 
   static Future<TunnelHandle> _defaultSpawn(List<String> args) async =>
@@ -133,6 +139,7 @@ class SshTargetManager {
           remotePort: target.remotePort,
           tunnelRunning: isTunnelRunning(target.id),
           createdAt: target.createdAt,
+          remoteRepoPath: target.remoteRepoPath,
         ),
     ];
   }
@@ -182,6 +189,9 @@ class SshTargetManager {
       localPort: params.localPort,
       remotePort: params.remotePort,
       createdAt: now,
+      remoteRepoPath: params.remoteRepoPath?.trim().isEmpty ?? true
+          ? null
+          : params.remoteRepoPath!.trim(),
     );
     _targets[id] = target;
     await _persist();
@@ -219,6 +229,35 @@ class SshTargetManager {
       );
     } on Object catch (error) {
       return SshTestResult(ok: false, output: '$error');
+    }
+  }
+
+  /// 通过 SSH 在远端仓库启动 daemon（nohup 后台运行），返回随机访问 token。
+  Future<SshDeployResult> deploy(String id) async {
+    final target = _require(id);
+    final token = _randomHex(16);
+    final repoPath = target.remoteRepoPath ?? '~/.athena/athena';
+    final command =
+        'cd ${_shellQuote(repoPath)} && mkdir -p ~/.athena && '
+        'nohup dart run packages/daemon/bin/athena_daemon.dart serve '
+        '--host 127.0.0.1 --port ${target.remotePort} --token $token '
+        '</dev/null > ~/.athena/athena-daemon.log 2>&1 & echo athena-deployed';
+    final args = [
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      'ConnectTimeout=10',
+      if (target.sshPort != null) ...['-p', '${target.sshPort}'],
+      target.sshTarget.destination,
+      command,
+    ];
+    try {
+      final result = await _run('ssh', args);
+      final output = '${result.stdout}${result.stderr}'.trim();
+      final ok = result.exitCode == 0 && output.contains('athena-deployed');
+      return SshDeployResult(ok: ok, output: output, token: token);
+    } on Object catch (error) {
+      return SshDeployResult(ok: false, output: '$error', token: token);
     }
   }
 
@@ -274,6 +313,16 @@ class SshTargetManager {
     }
     return target;
   }
+
+  String _randomHex(int bytes) {
+    final buffer = StringBuffer();
+    for (var index = 0; index < bytes; index++) {
+      buffer.write(_random.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return buffer.toString();
+  }
+
+  String _shellQuote(String value) => "'${value.replaceAll("'", "'\\''")}'";
 
   Future<void> _persist() async {
     final file = File(storePath);

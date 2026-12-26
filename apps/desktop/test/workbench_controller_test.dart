@@ -1270,6 +1270,11 @@ void main() {
           localPort: 4600,
           remotePort: 4567,
         ).toJson();
+    connection.handlers[HostMethods.sshDeploy] = (_) => const SshDeployResult(
+      ok: true,
+      output: 'athena-deployed',
+      token: 'deadbeef',
+    ).toJson();
 
     final controller = createController();
     addTearDown(controller.dispose);
@@ -1283,6 +1288,9 @@ void main() {
     expect((await controller.testSshTarget('ssh-1')).ok, isTrue);
     expect((await controller.openSshTunnel('ssh-1')).running, isTrue);
     expect((await controller.closeSshTunnel('ssh-1')).running, isFalse);
+    final deployed = await controller.deploySshTarget('ssh-1');
+    expect(deployed.ok, isTrue);
+    expect(deployed.token, 'deadbeef');
     await controller.deleteSshTarget('ssh-1');
     expect(
       connection.requests.where(

@@ -71,5 +71,21 @@ void main() {
       ).toJson(),
     );
     expect(tunnel.localPort, 4600);
+    final deployed = SshDeployResult.fromJson(
+      const SshDeployResult(
+        ok: true,
+        output: 'athena-deployed',
+        token: 't',
+      ).toJson(),
+    );
+    expect(deployed.ok, isTrue);
+    final withRepo = SshTargetCreateParams.fromJson(
+      const SshTargetCreateParams(
+        name: '开发机',
+        host: 'dev',
+        remoteRepoPath: '/opt/athena',
+      ).toJson(),
+    );
+    expect(withRepo.remoteRepoPath, '/opt/athena');
   });
 }

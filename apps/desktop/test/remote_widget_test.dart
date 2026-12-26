@@ -156,6 +156,12 @@ class _RemoteConnection implements DaemonConnection {
         return null;
       case HostMethods.sshTargetsTest:
         return const SshTestResult(ok: true, output: 'athena-ok').toJson();
+      case HostMethods.sshDeploy:
+        return const SshDeployResult(
+          ok: true,
+          output: 'athena-deployed',
+          token: 'abc123',
+        ).toJson();
       case HostMethods.sshTunnelOpen:
         final id = (params! as Map)['id'] as String;
         final index = targets.indexWhere((item) => item.id == id);
@@ -320,6 +326,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ssh-target-tunnel-ssh-1')));
     await tester.pumpAndSettle();
     expect(connection.targets.single.tunnelRunning, isFalse);
+
+    await scrollRemote('ssh-target-deploy-ssh-1');
+    await tester.tap(find.byKey(const ValueKey('ssh-target-deploy-ssh-1')));
+    await tester.pumpAndSettle();
+    expect(connection.targets.single.tunnelRunning, isTrue);
+    expect(find.textContaining('部署成功并已开启隧道'), findsOneWidget);
 
     await scrollRemote('ssh-target-delete-ssh-1');
     await tester.tap(find.byKey(const ValueKey('ssh-target-delete-ssh-1')));

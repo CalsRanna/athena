@@ -103,6 +103,7 @@ class SshTargetInfo {
     required this.remotePort,
     required this.tunnelRunning,
     required this.createdAt,
+    this.remoteRepoPath,
   });
 
   factory SshTargetInfo.fromJson(JsonMap json) => SshTargetInfo(
@@ -115,6 +116,7 @@ class SshTargetInfo {
     remotePort: jsonInt(json, 'remotePort'),
     tunnelRunning: json['tunnelRunning'] == true,
     createdAt: jsonIntOrNull(json, 'createdAt') ?? 0,
+    remoteRepoPath: jsonStringOrNull(json, 'remoteRepoPath'),
   );
 
   final String id;
@@ -127,6 +129,9 @@ class SshTargetInfo {
   final bool tunnelRunning;
   final int createdAt;
 
+  /// 远程主机上的 Athena 仓库路径（一键部署时使用）。
+  final String? remoteRepoPath;
+
   SshTargetInfo copyWith({bool? tunnelRunning}) => SshTargetInfo(
     id: id,
     name: name,
@@ -137,6 +142,7 @@ class SshTargetInfo {
     remotePort: remotePort,
     tunnelRunning: tunnelRunning ?? this.tunnelRunning,
     createdAt: createdAt,
+    remoteRepoPath: remoteRepoPath,
   );
 
   JsonMap toJson() => {
@@ -149,6 +155,7 @@ class SshTargetInfo {
     'remotePort': remotePort,
     'tunnelRunning': tunnelRunning,
     'createdAt': createdAt,
+    ...withOptional({}, 'remoteRepoPath', remoteRepoPath),
   };
 }
 
@@ -161,6 +168,7 @@ class SshTargetCreateParams {
     this.sshPort,
     this.localPort = 4567,
     this.remotePort = 4567,
+    this.remoteRepoPath,
   });
 
   factory SshTargetCreateParams.fromJson(JsonMap json) => SshTargetCreateParams(
@@ -170,6 +178,7 @@ class SshTargetCreateParams {
     sshPort: jsonIntOrNull(json, 'sshPort'),
     localPort: jsonIntOrNull(json, 'localPort') ?? 4567,
     remotePort: jsonIntOrNull(json, 'remotePort') ?? 4567,
+    remoteRepoPath: jsonStringOrNull(json, 'remoteRepoPath'),
   );
 
   final String name;
@@ -178,6 +187,7 @@ class SshTargetCreateParams {
   final int? sshPort;
   final int localPort;
   final int remotePort;
+  final String? remoteRepoPath;
 
   JsonMap toJson() => {
     'name': name,
@@ -186,6 +196,7 @@ class SshTargetCreateParams {
     ...withOptional({}, 'sshPort', sshPort),
     'localPort': localPort,
     'remotePort': remotePort,
+    ...withOptional({}, 'remoteRepoPath', remoteRepoPath),
   };
 }
 
@@ -239,4 +250,25 @@ class SshTunnelResult {
     'localPort': localPort,
     'remotePort': remotePort,
   };
+}
+
+/// `ssh.deploy` 结果：启动远端 daemon 的输出与访问 token。
+class SshDeployResult {
+  const SshDeployResult({
+    required this.ok,
+    required this.output,
+    required this.token,
+  });
+
+  factory SshDeployResult.fromJson(JsonMap json) => SshDeployResult(
+    ok: json['ok'] == true,
+    output: jsonStringOrNull(json, 'output') ?? '',
+    token: jsonStringOrNull(json, 'token') ?? '',
+  );
+
+  final bool ok;
+  final String output;
+  final String token;
+
+  JsonMap toJson() => {'ok': ok, 'output': output, 'token': token};
 }

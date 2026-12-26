@@ -732,6 +732,11 @@ class DaemonServer {
           SshTargetIdParams.fromJson(params).id,
         );
         return result.toJson();
+      case HostMethods.sshDeploy:
+        final result = await _sshTargets.deploy(
+          SshTargetIdParams.fromJson(params).id,
+        );
+        return result.toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:

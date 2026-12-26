@@ -24,7 +24,14 @@ void main() {
     final spawned = <List<String>>[];
     final targets = SshTargetManager(
       storePath: '${temp.path}/ssh_targets.json',
-      run: (executable, args) async => ProcessResult(0, 0, 'athena-ok\n', ''),
+      run: (executable, args) async => ProcessResult(
+        0,
+        0,
+        args.last.contains('athena_daemon.dart')
+            ? 'athena-deployed\n'
+            : 'athena-ok\n',
+        '',
+      ),
       spawnTunnel: (args) async {
         spawned.add(args);
         return _FakeHandle();
@@ -91,6 +98,16 @@ void main() {
       SshTargetIdParams(id: created.id).toJson(),
     );
     expect(SshTestResult.fromJson(jsonValueMap(testRaw, r'$')).ok, isTrue);
+
+    final deployRaw = await request(
+      HostMethods.sshDeploy,
+      SshTargetIdParams(id: created.id).toJson(),
+    );
+    final deployed = SshDeployResult.fromJson(
+      jsonValueMap(deployRaw, r'$.sshDeploy'),
+    );
+    expect(deployed.ok, isTrue);
+    expect(deployed.token, hasLength(32));
 
     final openRaw = await request(
       HostMethods.sshTunnelOpen,

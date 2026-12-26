@@ -30,6 +30,9 @@ void main() {
     storePath: '${tempDir.path}/ssh_targets.json',
     run: (executable, args) async {
       runArgs.add(args);
+      if (args.last.contains('athena_daemon.dart')) {
+        return ProcessResult(0, 0, 'athena-deployed\n', '');
+      }
       return ProcessResult(
         0,
         runOk ? 0 : 255,
@@ -66,10 +69,12 @@ void main() {
         sshPort: 2222,
         localPort: 4600,
         remotePort: 4567,
+        remoteRepoPath: '/opt/athena',
       ),
     );
     expect(target.id, startsWith('ssh-'));
     expect(target.tunnelRunning, isFalse);
+    expect(target.remoteRepoPath, '/opt/athena');
 
     final reloaded = createManager();
     await reloaded.load();
@@ -78,6 +83,7 @@ void main() {
     expect(list.single.user, 'cals');
     expect(list.single.sshPort, 2222);
     expect(list.single.localPort, 4600);
+    expect(list.single.remoteRepoPath, '/opt/athena');
 
     await expectLater(
       manager.create(const SshTargetCreateParams(name: '', host: 'h')),
@@ -105,6 +111,7 @@ void main() {
         user: 'cals',
         localPort: 4600,
         remotePort: 4567,
+        remoteRepoPath: '/opt/athena',
       ),
     );
 
@@ -124,6 +131,18 @@ void main() {
     final failed = await manager.test(target.id);
     expect(failed.ok, isFalse);
     expect(failed.output, contains('Permission denied'));
+
+    final deployed = await manager.deploy(target.id);
+    expect(deployed.ok, isTrue);
+    expect(deployed.output, contains('athena-deployed'));
+    expect(deployed.token, hasLength(32));
+    final deployCommand = runArgs.last.last;
+    expect(deployCommand, contains("cd '/opt/athena'"));
+    expect(
+      deployCommand,
+      contains('dart run packages/daemon/bin/athena_daemon.dart serve'),
+    );
+    expect(deployCommand, contains('--port 4567 --token ${deployed.token}'));
 
     final opened = await manager.openTunnel(target.id);
     expect(opened.running, isTrue);

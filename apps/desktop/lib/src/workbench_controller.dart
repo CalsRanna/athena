@@ -936,6 +936,16 @@ class WorkbenchController extends ChangeNotifier {
     return SshTunnelResult.fromJson(jsonValueMap(result, r'$.sshTunnel'));
   }
 
+  /// 通过 SSH 在远端仓库部署并启动 daemon（nohup 后台运行）。
+  Future<SshDeployResult> deploySshTarget(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.sshDeploy,
+      SshTargetIdParams(id: id).toJson(),
+    );
+    return SshDeployResult.fromJson(jsonValueMap(result, r'$.sshDeploy'));
+  }
+
   /// 关闭目标对应的 SSH 隧道。
   Future<SshTunnelResult> closeSshTunnel(String id) async {
     if (!isConnected) throw StateError('未连接 daemon');
