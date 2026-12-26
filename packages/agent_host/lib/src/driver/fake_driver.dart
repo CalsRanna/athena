@@ -68,5 +68,11 @@ class _FakeAgentSession implements AgentSession {
   Future<void> cancel() async {}
 
   @override
+  Future<void> respondPermission(
+    String requestId,
+    PermissionAnswer answer,
+  ) async {}
+
+  @override
   Future<void> dispose() async {}
 }

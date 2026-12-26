@@ -8,6 +8,7 @@ library;
 
 import '../session/session.dart';
 import '../thread/thread_patch.dart';
+import '../thread/tool_types.dart';
 import '../thread/user_content.dart';
 import 'json.dart';
 
@@ -22,6 +23,7 @@ abstract final class HostMethods {
   static const String sessionsUnwatch = 'sessions.unwatch';
   static const String sessionsPrompt = 'sessions.prompt';
   static const String sessionsCancel = 'sessions.cancel';
+  static const String permissionsRespond = 'permissions.respond';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。
@@ -345,6 +347,51 @@ class SessionsPromptParams {
     'content': content.map((item) => item.toJson()).toList(),
     ...withOptional({}, 'language', language),
     ...withOptional({}, 'requestId', requestId),
+  };
+}
+
+/// `permissions.respond` 参数：回答一个待处理的权限请求。
+///
+/// `optionId` 选择某个选项；省略表示取消（拒绝并结束等待）；`note` 随回答附带的说明。
+class PermissionsRespondParams {
+  const PermissionsRespondParams({
+    required this.sessionId,
+    required this.requestId,
+    this.optionId,
+    this.note,
+    this.answers,
+  });
+
+  factory PermissionsRespondParams.fromJson(JsonMap json) =>
+      PermissionsRespondParams(
+        sessionId: jsonString(json, 'sessionId'),
+        requestId: jsonString(json, 'requestId'),
+        optionId: jsonStringOrNull(json, 'optionId'),
+        note: jsonStringOrNull(json, 'note'),
+        answers: jsonListOrNull(json, 'answers')
+            ?.map(
+              (item) =>
+                  QuestionAnswer.fromJson(jsonValueMap(item, r'$.answers[]')),
+            )
+            .toList(growable: false),
+      );
+
+  final String sessionId;
+  final String requestId;
+  final String? optionId;
+  final String? note;
+  final List<QuestionAnswer>? answers;
+
+  JsonMap toJson() => {
+    'sessionId': sessionId,
+    'requestId': requestId,
+    ...withOptional({}, 'optionId', optionId),
+    ...withOptional({}, 'note', note),
+    ...withOptional(
+      {},
+      'answers',
+      answers?.map((answer) => answer.toJson()).toList(),
+    ),
   };
 }
 

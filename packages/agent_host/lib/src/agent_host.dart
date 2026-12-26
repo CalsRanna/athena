@@ -196,6 +196,64 @@ class AgentHost {
     _completeTurn(session, turn, StopReason.cancelled);
   }
 
+  /// 回答一个待处理的权限请求。
+  Future<void> respondPermission(PermissionsRespondParams params) async {
+    final session = _requireSession(params.sessionId);
+    final pending = session.pendingPermissions.remove(params.requestId);
+    if (pending == null) {
+      throw HostException(
+        PortErrorCode.notFound,
+        'No pending permission: ${params.requestId}',
+      );
+    }
+    PermissionOption? option;
+    final optionId = params.optionId;
+    if (optionId != null) {
+      for (final candidate in pending.options) {
+        if (candidate.id == optionId) {
+          option = candidate;
+          break;
+        }
+      }
+    }
+    final PermissionResult result = option == null
+        ? const PermissionCancelled()
+        : PermissionOptionResult(
+            optionId: option.id,
+            kind: option.kind,
+            note: params.note,
+          );
+    _applyPermissionResult(session, pending.entryId, result);
+    final now = _now();
+    session
+      ..permissionCount = session.pendingPermissions.length
+      ..attention = session.pendingPermissions.isEmpty
+          ? SessionAttention.none
+          : SessionAttention.permission
+      ..updatedAt = now;
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+
+    final driverSession = session.driverSession;
+    if (driverSession == null) return;
+    try {
+      await driverSession.respondPermission(
+        params.requestId,
+        PermissionAnswer(
+          optionId: option?.id,
+          note: params.note,
+          answers: params.answers,
+        ),
+      );
+    } on Object catch (error) {
+      _addNotice(
+        session,
+        NoticeSeverity.error,
+        '无法提交授权结果',
+        formatPortErrorMessage(error),
+      );
+    }
+  }
+
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
@@ -336,6 +394,8 @@ class AgentHost {
         );
       case DriverPlanUpdated(:final items):
         _updatePlan(session, turn, items);
+      case DriverPermissionRequested():
+        _requestPermission(session, turn, event);
       case DriverError(:final message):
         _addNotice(session, NoticeSeverity.error, 'Agent 出错', message);
       case DriverTextDelta(:final text):
@@ -399,6 +459,25 @@ class AgentHost {
     ToolKind toolKind,
     String rawInput,
   ) {
+    final existingId = turn.toolEntryIds[driverToolId];
+    if (existingId != null) {
+      final index = _entryIndex(session, existingId);
+      final previous = session.entries[index];
+      final changes = <String, Object?>{
+        'title': title,
+        'toolKind': toolKind.wireName,
+        'status': ToolStatus.inProgress.wireName,
+        'rawInput': rawInput.isEmpty ? null : rawInput,
+      };
+      session.entries[index] = ThreadEntry.fromJson({
+        ...previous.toJson(),
+        ...changes,
+      });
+      _emitPatchBatch(session, [
+        EntryUpdatePatch(id: existingId, changes: changes),
+      ]);
+      return;
+    }
     final id = session.nextEntryId();
     turn.toolEntryIds[driverToolId] = id;
     final pendingEntry = ToolEntry(
@@ -455,6 +534,85 @@ class AgentHost {
     final updated = ThreadEntry.fromJson({...previous.toJson(), ...changes});
     session.entries[index] = updated;
     _emitPatchBatch(session, [EntryUpdatePatch(id: id, changes: changes)]);
+  }
+
+  void _requestPermission(
+    _SessionState session,
+    _TurnState turn,
+    DriverPermissionRequested event,
+  ) {
+    if (event.requestId.isEmpty) return;
+    final pendingPermission = PendingPermission(
+      requestId: event.requestId,
+      options: event.options,
+      reason: event.reason,
+    );
+    final existingId = event.toolId.isEmpty
+        ? null
+        : turn.toolEntryIds[event.toolId];
+    final String entryId;
+    if (existingId != null) {
+      entryId = existingId;
+      final index = _entryIndex(session, entryId);
+      final previous = session.entries[index];
+      final changes = <String, Object?>{
+        'permission': pendingPermission.toJson(),
+      };
+      session.entries[index] = ThreadEntry.fromJson({
+        ...previous.toJson(),
+        ...changes,
+      });
+      _emitPatchBatch(session, [
+        EntryUpdatePatch(id: entryId, changes: changes),
+      ]);
+    } else {
+      entryId = session.nextEntryId();
+      if (event.toolId.isNotEmpty) {
+        turn.toolEntryIds[event.toolId] = entryId;
+      }
+      final entry = ToolEntry(
+        id: entryId,
+        title: event.title,
+        toolKind: event.toolKind ?? ToolKind.other,
+        status: ToolStatus.inProgress,
+        content: const [],
+        locations: const [],
+        permission: pendingPermission,
+        permissionResult: null,
+        rawInput: event.rawInput,
+      );
+      session.entries.add(entry);
+      _emitPatchBatch(session, [EntryAddPatch(entry: entry)]);
+    }
+    session.pendingPermissions[event.requestId] = _PendingPermission(
+      turn: turn,
+      entryId: entryId,
+      options: event.options,
+    );
+    final now = _now();
+    session
+      ..permissionCount = session.pendingPermissions.length
+      ..attention = SessionAttention.permission
+      ..updatedAt = now;
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+  }
+
+  void _applyPermissionResult(
+    _SessionState session,
+    String entryId,
+    PermissionResult result,
+  ) {
+    final index = _entryIndex(session, entryId);
+    final previous = session.entries[index];
+    final changes = <String, Object?>{
+      'permission': null,
+      'permissionResult': result.toJson(),
+    };
+    session.entries[index] = ThreadEntry.fromJson({
+      ...previous.toJson(),
+      ...changes,
+    });
+    _emitPatchBatch(session, [EntryUpdatePatch(id: entryId, changes: changes)]);
   }
 
   void _updatePlan(
@@ -558,6 +716,30 @@ class AgentHost {
     _finishThought(session, turn);
     _finishAgent(session, turn);
 
+    final extraPatches = <Patch>[];
+    final finishedPermissions = <String>[];
+    for (final pending in session.pendingPermissions.entries.toList(
+      growable: false,
+    )) {
+      if (!identical(pending.value.turn, turn)) continue;
+      finishedPermissions.add(pending.key);
+      final changes = <String, Object?>{
+        'permission': null,
+        'permissionResult': const PermissionCancelled().toJson(),
+      };
+      final index = _entryIndex(session, pending.value.entryId);
+      session.entries[index] = ThreadEntry.fromJson({
+        ...session.entries[index].toJson(),
+        ...changes,
+      });
+      extraPatches.add(
+        EntryUpdatePatch(id: pending.value.entryId, changes: changes),
+      );
+    }
+    for (final requestId in finishedPermissions) {
+      session.pendingPermissions.remove(requestId);
+    }
+
     final now = _now();
     final endEntry = TurnEndEntry(
       id: session.nextEntryId(),
@@ -567,6 +749,8 @@ class AgentHost {
     session.entries.add(endEntry);
     session
       ..status = SessionStatus.ready
+      ..permissionCount = session.pendingPermissions.length
+      ..attention = SessionAttention.none
       ..turnStartedAt = null
       ..turnStartUsed = null
       ..updatedAt = now
@@ -574,6 +758,7 @@ class AgentHost {
 
     _emitPatchBatch(session, [
       EntryAddPatch(entry: endEntry),
+      ...extraPatches,
       SessionUpdatePatch(
         changes: {
           'status': session.status.wireName,
@@ -714,6 +899,8 @@ class _SessionState {
 
   AgentSession? driverSession;
 
+  final Map<String, _PendingPermission> pendingPermissions = {};
+
   final List<ThreadEntry> entries = [];
   int seq = 0;
   int _entryNumber = 0;
@@ -732,4 +919,16 @@ class _TurnState {
   final Map<String, String> toolEntryIds = {};
 
   int get elapsedMs => _stopwatch.elapsedMilliseconds;
+}
+
+class _PendingPermission {
+  _PendingPermission({
+    required this.turn,
+    required this.entryId,
+    required this.options,
+  });
+
+  final _TurnState turn;
+  final String entryId;
+  final List<PermissionOption> options;
 }

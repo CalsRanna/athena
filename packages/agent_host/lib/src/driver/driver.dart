@@ -60,6 +60,31 @@ final class DriverPlanUpdated extends DriverEvent {
   final List<PlanItem> items;
 }
 
+/// 驱动请求用户批准一次操作（工具调用/命令/文件修改）。
+final class DriverPermissionRequested extends DriverEvent {
+  const DriverPermissionRequested({
+    required this.requestId,
+    required this.toolId,
+    required this.title,
+    required this.options,
+    this.toolKind,
+    this.rawInput,
+    this.reason,
+  });
+
+  /// 本次权限请求的 id，回答时原样传回。
+  final String requestId;
+
+  /// 对应的工具调用 id（用于把权限卡挂到工具条目上）；为空时由 host 生成条目。
+  final String toolId;
+
+  final String title;
+  final ToolKind? toolKind;
+  final String? rawInput;
+  final String? reason;
+  final List<PermissionOption> options;
+}
+
 /// 驱动内的错误（转成提示条目显示，不直接结束回合）。
 final class DriverError extends DriverEvent {
   const DriverError(this.message);
@@ -82,6 +107,20 @@ class AgentTurnInput {
   final List<UserContent> content;
 }
 
+/// 用户对权限请求的回答。
+class PermissionAnswer {
+  const PermissionAnswer({this.optionId, this.note, this.answers});
+
+  /// 选中的 [PermissionOption.id]；null 表示取消。
+  final String? optionId;
+
+  /// 随回答附带的说明（例如拒绝原因、计划修改意见）。
+  final String? note;
+
+  /// 结构化提问的回答。
+  final List<QuestionAnswer>? answers;
+}
+
 /// 一个已启动的 Agent 会话（驱动 + 工作目录）。
 abstract class AgentSession {
   /// Agent 自己的会话 id（如 Claude 的 session_id、Codex 的 thread id）。
@@ -92,6 +131,9 @@ abstract class AgentSession {
 
   /// 请求取消正在运行的回合。
   Future<void> cancel();
+
+  /// 回答驱动先前发出的 [DriverPermissionRequested]。
+  Future<void> respondPermission(String requestId, PermissionAnswer answer);
 
   /// 结束会话并释放子进程等资源。
   Future<void> dispose();

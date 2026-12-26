@@ -57,6 +57,8 @@ class _AcpSession implements AgentSession {
   final List<String> _stderrTail = [];
   final Map<int, Completer<Object?>> _pending = {};
   int _nextRequestId = 0;
+  int _nextPermissionSeq = 0;
+  final Map<String, Object> _pendingPermissions = {};
   String? _sessionId;
   _AcpTurn? _activeTurn;
   bool _disposed = false;
@@ -165,34 +167,7 @@ class _AcpSession implements AgentSession {
     Map<String, Object?> params,
   ) {
     if (method == 'session/request_permission') {
-      final options = params['options'];
-      String? selected;
-      if (options is List) {
-        for (final kind in const ['allow_once', 'allow_always']) {
-          for (final option in options) {
-            if (option is Map && option['kind'] == kind) {
-              selected = option['optionId'] as String?;
-              if (selected != null) break;
-            }
-          }
-          if (selected != null) break;
-        }
-        if (selected == null && options.isNotEmpty) {
-          final first = options.first;
-          if (first is Map && first['optionId'] is String) {
-            selected = first['optionId'] as String;
-          }
-        }
-      }
-      _write({
-        'jsonrpc': '2.0',
-        'id': id,
-        'result': {
-          'outcome': selected == null
-              ? {'outcome': 'cancelled'}
-              : {'outcome': 'selected', 'optionId': selected},
-        },
-      });
+      _requestPermission(id, params);
       return;
     }
     _write({
@@ -200,6 +175,80 @@ class _AcpSession implements AgentSession {
       'id': id,
       'error': {'code': -32601, 'message': 'Unsupported method: $method'},
     });
+  }
+
+  void _requestPermission(Object serverId, Map<String, Object?> params) {
+    final turn = _activeTurn;
+    if (turn == null || turn.closed) {
+      _answerServerPermission(serverId, null);
+      return;
+    }
+    final requestId = 'acp-${++_nextPermissionSeq}';
+    _pendingPermissions[requestId] = serverId;
+    final toolCall = _asMap(params['toolCall']);
+    final toolId = toolCall['toolCallId'] is String
+        ? toolCall['toolCallId'] as String
+        : '';
+    final title = toolCall['title'] is String
+        ? toolCall['title'] as String
+        : '需要授权';
+    final options = <PermissionOption>[];
+    final rawOptions = params['options'];
+    if (rawOptions is List) {
+      for (final raw in rawOptions) {
+        if (raw is! Map) continue;
+        final optionId = raw['optionId'];
+        if (optionId is! String) continue;
+        final name = raw['name'] is String ? raw['name'] as String : optionId;
+        final kindName = raw['kind'];
+        final kind = PermissionKind.values.firstWhere(
+          (candidate) => candidate.wireName == kindName,
+          orElse: () => PermissionKind.allowOnce,
+        );
+        options.add(PermissionOption(id: optionId, name: name, kind: kind));
+      }
+    }
+    _emit(
+      turn,
+      DriverPermissionRequested(
+        requestId: requestId,
+        toolId: toolId,
+        title: title,
+        toolKind: _toolKind(toolCall['kind']),
+        options: options,
+      ),
+    );
+  }
+
+  void _answerServerPermission(Object serverId, String? optionId) {
+    _write({
+      'jsonrpc': '2.0',
+      'id': serverId,
+      'result': {
+        'outcome': optionId == null
+            ? {'outcome': 'cancelled'}
+            : {'outcome': 'selected', 'optionId': optionId},
+      },
+    });
+  }
+
+  void _cancelPendingPermissions() {
+    if (_pendingPermissions.isEmpty) return;
+    final ids = _pendingPermissions.values.toList(growable: false);
+    _pendingPermissions.clear();
+    for (final serverId in ids) {
+      _answerServerPermission(serverId, null);
+    }
+  }
+
+  @override
+  Future<void> respondPermission(
+    String requestId,
+    PermissionAnswer answer,
+  ) async {
+    final serverId = _pendingPermissions.remove(requestId);
+    if (serverId == null) return;
+    _answerServerPermission(serverId, answer.optionId);
   }
 
   void _handleNotification(String method, Map<String, Object?> params) {
@@ -381,6 +430,7 @@ class _AcpSession implements AgentSession {
     if (turn.closed) return;
     turn.closed = true;
     if (identical(_activeTurn, turn)) _activeTurn = null;
+    _cancelPendingPermissions();
     turn.controller.add(DriverTurnEnded(stopReason: stopReason));
     unawaited(turn.controller.close());
   }
@@ -445,6 +495,7 @@ class _AcpSession implements AgentSession {
     if (!identical(_process, process)) return;
     _process = null;
     _sessionId = null;
+    _pendingPermissions.clear();
     final reason = _stderrTail.isEmpty ? '' : ': ${_stderrTail.last}';
     final error = StateError('ACP process exited with code $code$reason');
     final pending = _pending.values.toList(growable: false);
@@ -463,6 +514,7 @@ class _AcpSession implements AgentSession {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _cancelPendingPermissions();
     final turn = _activeTurn;
     if (turn != null && !turn.closed) {
       turn.closed = true;

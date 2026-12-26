@@ -254,6 +254,26 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  /// 回答当前会话中一个待处理的权限请求。
+  Future<void> respondPermission(String requestId, String optionId) async {
+    final current = snapshot;
+    if (current == null) return;
+    actionError = null;
+    try {
+      await _connection.request(
+        HostMethods.permissionsRespond,
+        PermissionsRespondParams(
+          sessionId: current.session.id,
+          requestId: requestId,
+          optionId: optionId,
+        ).toJson(),
+      );
+    } on Object catch (error) {
+      actionError = formatPortErrorMessage(error);
+      notifyListeners();
+    }
+  }
+
   Future<void> cancelTurn() async {
     final current = snapshot;
     if (current == null) return;

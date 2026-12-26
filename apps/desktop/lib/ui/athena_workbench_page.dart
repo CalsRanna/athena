@@ -1,9 +1,13 @@
 import 'dart:async';
 
 import 'package:athena_core/athena_core.dart';
+import 'package:athena_desktop/src/command_risk.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
 import 'package:athena_ui/athena_ui.dart';
 import 'package:flutter/material.dart';
+
+/// 回答权限请求的回调：传入请求 id 与选项 id。
+typedef PermissionResponder = void Function(String requestId, String optionId);
 
 /// Athena 最小工作台：左侧会话列表，右侧对话区与输入框。
 class AthenaWorkbenchPage extends StatefulWidget {
@@ -466,7 +470,12 @@ class _MainPane extends StatelessWidget {
                     return Padding(
                       key: ValueKey(entry.id),
                       padding: const EdgeInsets.only(bottom: AthenaSpacing.lg),
-                      child: _EntryView(entry: entry),
+                      child: _EntryView(
+                        entry: entry,
+                        onRespondPermission: (requestId, optionId) => unawaited(
+                          controller.respondPermission(requestId, optionId),
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -593,9 +602,10 @@ class _Composer extends StatelessWidget {
 }
 
 class _EntryView extends StatelessWidget {
-  const _EntryView({required this.entry});
+  const _EntryView({required this.entry, required this.onRespondPermission});
 
   final ThreadEntry entry;
+  final PermissionResponder onRespondPermission;
 
   @override
   Widget build(BuildContext context) {
@@ -603,7 +613,10 @@ class _EntryView extends StatelessWidget {
       UserEntry entry => _UserBubble(entry: entry),
       AgentEntry entry => _AgentMessage(entry: entry),
       ThoughtEntry entry => _ThoughtBlock(entry: entry),
-      ToolEntry entry => _ToolCard(entry: entry),
+      ToolEntry entry => _ToolCard(
+        entry: entry,
+        onRespondPermission: onRespondPermission,
+      ),
       SubagentEntry entry => _CaptionLine(text: '子会话：${entry.sessionId}'),
       PlanEntry entry => _PlanCard(entry: entry),
       NoticeEntry entry => _NoticeCard(entry: entry),
@@ -693,9 +706,10 @@ class _ThoughtBlock extends StatelessWidget {
 }
 
 class _ToolCard extends StatelessWidget {
-  const _ToolCard({required this.entry});
+  const _ToolCard({required this.entry, required this.onRespondPermission});
 
   final ToolEntry entry;
+  final PermissionResponder onRespondPermission;
 
   @override
   Widget build(BuildContext context) {
@@ -743,6 +757,17 @@ class _ToolCard extends StatelessWidget {
               ),
             ),
           ],
+          if (entry.permission != null) ...[
+            const SizedBox(height: AthenaSpacing.sm),
+            _ApprovalPanel(
+              entry: entry,
+              permission: entry.permission!,
+              onSelect: onRespondPermission,
+            ),
+          ] else if (entry.permissionResult != null) ...[
+            const SizedBox(height: AthenaSpacing.sm),
+            _PermissionResultLine(result: entry.permissionResult!),
+          ],
           ..._contentWidgets(context, entry),
         ],
       ),
@@ -758,24 +783,21 @@ class _ToolCard extends StatelessWidget {
           widgets.add(
             Padding(
               padding: const EdgeInsets.only(top: AthenaSpacing.sm),
-              child: Text(
-                markdown,
-                style: AthenaTextStyles.codeSmall.copyWith(
-                  color: colors.textSecondary,
-                ),
-              ),
+              child: _looksLikeUnifiedDiff(markdown)
+                  ? _UnifiedDiffCard(text: markdown)
+                  : Text(
+                      markdown,
+                      style: AthenaTextStyles.codeSmall.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
             ),
           );
-        case DiffToolContent(:final path):
+        case DiffToolContent(:final path, :final oldText, :final newText):
           widgets.add(
             Padding(
               padding: const EdgeInsets.only(top: AthenaSpacing.sm),
-              child: Text(
-                path,
-                style: AthenaTextStyles.codeSmall.copyWith(
-                  color: colors.textSecondary,
-                ),
-              ),
+              child: _DiffCard(path: path, oldText: oldText, newText: newText),
             ),
           );
         case RefToolContent():
@@ -783,6 +805,296 @@ class _ToolCard extends StatelessWidget {
       }
     }
     return widgets;
+  }
+}
+
+class _ApprovalPanel extends StatelessWidget {
+  const _ApprovalPanel({
+    required this.entry,
+    required this.permission,
+    required this.onSelect,
+  });
+
+  final ToolEntry entry;
+  final PendingPermission permission;
+  final PermissionResponder onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final risky =
+        permission.risk == PermissionRisk.risky ||
+        permission.risk == PermissionRisk.destructive ||
+        permission.risky == true ||
+        isRiskyCommand(entry.rawInput, title: entry.title);
+    return Container(
+      padding: const EdgeInsets.all(AthenaSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.bgSubtle,
+        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        border: Border.all(
+          color: risky ? colors.danger : colors.controlOn,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '需要你的授权',
+                  style: AthenaTextStyles.bodyStrong.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              if (risky) ...[
+                const SizedBox(width: AthenaSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AthenaSpacing.xs,
+                    vertical: AthenaSpacing.xs,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AthenaRadius.pill),
+                    border: Border.all(
+                      color: colors.danger,
+                      width: AthenaSize.borderWidth,
+                    ),
+                  ),
+                  child: Text(
+                    '高风险命令',
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.danger,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (permission.reason != null &&
+              permission.reason!.trim().isNotEmpty) ...[
+            const SizedBox(height: AthenaSpacing.xs),
+            Text(
+              permission.reason!,
+              style: AthenaTextStyles.caption.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          ],
+          if (risky) ...[
+            const SizedBox(height: AthenaSpacing.xs),
+            Text(
+              '检测到高风险操作，请确认后再执行。',
+              style: AthenaTextStyles.caption.copyWith(color: colors.danger),
+            ),
+          ],
+          if (permission.options.isNotEmpty) ...[
+            const SizedBox(height: AthenaSpacing.sm),
+            Wrap(
+              spacing: AthenaSpacing.xs,
+              runSpacing: AthenaSpacing.xs,
+              children: [
+                for (final option in permission.options)
+                  _PermissionButton(
+                    option: option,
+                    onTap: () => onSelect(permission.requestId, option.id),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionButton extends StatelessWidget {
+  const _PermissionButton({required this.option, required this.onTap});
+
+  final PermissionOption option;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final solid = option.kind == PermissionKind.allowOnce;
+    final borderColor = switch (option.kind) {
+      PermissionKind.allowOnce || PermissionKind.allowAlways => colors.accent,
+      PermissionKind.rejectOnce => colors.borderDefault,
+      PermissionKind.rejectAlways => colors.danger,
+    };
+    final textColor = switch (option.kind) {
+      PermissionKind.allowOnce => colors.onFill,
+      PermissionKind.allowAlways => colors.accent,
+      PermissionKind.rejectOnce => colors.textPrimary,
+      PermissionKind.rejectAlways => colors.danger,
+    };
+    final radius = BorderRadius.circular(AthenaRadius.lg);
+    return Material(
+      color: solid ? colors.accent : colors.bgSurface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AthenaSpacing.md,
+            vertical: AthenaSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: solid
+                ? null
+                : Border.all(color: borderColor, width: AthenaSize.borderWidth),
+          ),
+          child: Text(
+            option.name,
+            style: AthenaTextStyles.label.copyWith(color: textColor),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PermissionResultLine extends StatelessWidget {
+  const _PermissionResultLine({required this.result});
+
+  final PermissionResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final (text, color) = switch (result) {
+      PermissionOptionResult(:final kind)
+          when kind == PermissionKind.allowOnce ||
+              kind == PermissionKind.allowAlways =>
+        ('已允许', colors.success),
+      PermissionOptionResult() => ('已拒绝', colors.danger),
+      PermissionCancelled() => ('授权已取消', colors.textTertiary),
+      PermissionWithdrawn() => ('请求已撤回', colors.textTertiary),
+    };
+    return Text(text, style: AthenaTextStyles.caption.copyWith(color: color));
+  }
+}
+
+bool _looksLikeUnifiedDiff(String text) =>
+    text.contains('\n@@ ') ||
+    text.startsWith('@@ ') ||
+    text.startsWith('diff ') ||
+    text.contains('\ndiff ');
+
+List<String> _splitLines(String text) {
+  var normalized = text.replaceAll('\r\n', '\n');
+  if (normalized.endsWith('\n')) {
+    normalized = normalized.substring(0, normalized.length - 1);
+  }
+  if (normalized.isEmpty) return const [];
+  final lines = normalized.split('\n');
+  if (lines.length <= 200) return lines;
+  return [...lines.take(200), '… 还有 ${lines.length - 200} 行'];
+}
+
+class _DiffCard extends StatelessWidget {
+  const _DiffCard({
+    required this.path,
+    required this.oldText,
+    required this.newText,
+  });
+
+  final String path;
+  final String? oldText;
+  final String newText;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final lines = <Widget>[];
+    if (oldText != null) {
+      for (final line in _splitLines(oldText!)) {
+        lines.add(_DiffLine(text: '- $line', background: colors.diffDel));
+      }
+    }
+    for (final line in _splitLines(newText)) {
+      lines.add(_DiffLine(text: '+ $line', background: colors.diffAdd));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          path,
+          style: AthenaTextStyles.codeSmall.copyWith(
+            color: colors.textSecondary,
+          ),
+        ),
+        if (lines.isNotEmpty) ...[
+          const SizedBox(height: AthenaSpacing.xs),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AthenaRadius.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: lines,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _UnifiedDiffCard extends StatelessWidget {
+  const _UnifiedDiffCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final lines = <Widget>[];
+    for (final line in _splitLines(text)) {
+      final Color background;
+      if (line.startsWith('@@')) {
+        background = colors.bgSubtle;
+      } else if (line.startsWith('+') && !line.startsWith('+++')) {
+        background = colors.diffAdd;
+      } else if (line.startsWith('-') && !line.startsWith('---')) {
+        background = colors.diffDel;
+      } else {
+        background = colors.bgSurface;
+      }
+      lines.add(_DiffLine(text: line, background: background));
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AthenaRadius.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: lines,
+      ),
+    );
+  }
+}
+
+class _DiffLine extends StatelessWidget {
+  const _DiffLine({required this.text, required this.background});
+
+  final String text;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      color: background,
+      padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.xs),
+      child: Text(
+        text,
+        softWrap: true,
+        style: AthenaTextStyles.codeSmall.copyWith(color: colors.textPrimary),
+      ),
+    );
   }
 }
 

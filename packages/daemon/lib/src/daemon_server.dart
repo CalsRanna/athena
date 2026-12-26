@@ -193,6 +193,11 @@ class DaemonServer {
       case HostMethods.sessionsCancel:
         _agentHost.cancel(SessionIdParams.fromJson(params).sessionId);
         return null;
+      case HostMethods.permissionsRespond:
+        await _agentHost.respondPermission(
+          PermissionsRespondParams.fromJson(params),
+        );
+        return null;
       default:
         throw HostException(
           PortErrorCode.unknownMethod,

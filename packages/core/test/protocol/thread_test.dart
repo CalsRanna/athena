@@ -560,6 +560,21 @@ void main() {
       );
     });
 
+    test('PermissionsRespondParams round-trips', () {
+      const params = PermissionsRespondParams(
+        sessionId: 's1',
+        requestId: 'req-1',
+        optionId: 'allow',
+        note: 'ok',
+        answers: [
+          QuestionAnswer(question: 0, choices: [1], text: 'yes'),
+        ],
+      );
+      final decoded = PermissionsRespondParams.fromJson(_wire(params.toJson()));
+      expect(decoded.toJson(), params.toJson());
+      expect(HostMethods.permissionsRespond, 'permissions.respond');
+    });
+
     test('AgentInfo and agents list decoding', () {
       const info = AgentInfo(
         id: 'claude-code',

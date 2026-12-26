@@ -295,6 +295,12 @@ class _PiSession implements AgentSession {
   }
 
   @override
+  Future<void> respondPermission(
+    String requestId,
+    PermissionAnswer answer,
+  ) async {}
+
+  @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
