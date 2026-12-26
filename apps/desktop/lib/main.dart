@@ -7,6 +7,7 @@ import 'package:athena_ui/athena_ui.dart';
 import 'package:flutter/material.dart';
 
 void main() {
+  AthenaIcons.ensureTreeShaking();
   runApp(const AthenaApp());
 }
 

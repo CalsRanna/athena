@@ -151,9 +151,15 @@ class AthenaButton extends StatelessWidget {
                     width: AthenaSize.borderWidth,
                   )
                 : null,
-            boxShadow: variant == AthenaButtonVariant.primary && enabled
-                ? AthenaShadows.card(context)
-                : null,
+            boxShadow: [
+              if (variant == AthenaButtonVariant.primary && enabled)
+                ...AthenaShadows.card(context),
+              if (state.focused)
+                BoxShadow(
+                  color: colors.focus.withValues(alpha: 0.35),
+                  spreadRadius: 2,
+                ),
+            ],
           ),
           child: Row(
             mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,

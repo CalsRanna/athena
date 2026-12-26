@@ -58,7 +58,18 @@ class AthenaIconButton extends StatelessWidget {
           curve: AthenaMotion.standard,
           width: size,
           height: size,
-          decoration: BoxDecoration(color: background, borderRadius: radius),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: radius,
+            boxShadow: state.focused
+                ? [
+                    BoxShadow(
+                      color: colors.focus.withValues(alpha: 0.35),
+                      spreadRadius: 2,
+                    ),
+                  ]
+                : null,
+          ),
           child: Center(
             child: Icon(
               icon,

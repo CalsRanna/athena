@@ -190,10 +190,11 @@ void main() {
     // 文件树与编辑器。
     await tester.tap(find.byKey(const ValueKey('panel-tab-files')));
     await tester.pumpAndSettle();
-    expect(find.text('▸ lib'), findsOneWidget);
+    expect(find.byKey(const ValueKey('file-dir-lib')), findsOneWidget);
+    expect(find.text('lib'), findsOneWidget);
     expect(find.text('readme.md'), findsOneWidget);
 
-    await tester.tap(find.text('▸ lib'));
+    await tester.tap(find.byKey(const ValueKey('file-dir-lib')));
     await tester.pumpAndSettle();
     expect(find.text('main.dart'), findsOneWidget);
 

@@ -37,6 +37,13 @@ token 的数值与命名对齐 Kettu `src/renderer/src/styles/tokens.css` 与
 
 主题（`AthenaTheme`）同时配置了文本层级、工具提示、滚动条、选区与输入框装饰。
 
+## 图标
+
+界面图标统一来自 Lucide 图标库（`lucide_icons_flutter`），在 `athena_ui` 的
+`AthenaIcons`（`packages/ui/lib/src/icons/athena_icons.dart`）里按语义命名导出；
+UI 代码只引用 `AthenaIcons.*`，不使用 Material Icons。`main()` 开头调用
+`AthenaIcons.ensureTreeShaking()` 以便发布构建裁剪未使用的字形。
+
 ## 使用方式
 
 主题由 `AthenaTheme` 提供，随系统亮/暗切换：

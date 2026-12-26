@@ -7,6 +7,7 @@ import 'package:highlight/highlight.dart' as hl;
 import 'package:markdown/markdown.dart' as md;
 
 import 'components/athena_icon_button.dart';
+import 'icons/athena_icons.dart';
 import 'theme/athena_tokens.dart';
 import 'tokens/athena_colors.dart';
 import 'tokens/athena_motion.dart';
@@ -291,7 +292,7 @@ class _AthenaCodeBlockState extends State<_AthenaCodeBlock> {
                   ),
                 ),
                 AthenaIconButton(
-                  icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+                  icon: _copied ? AthenaIcons.check : AthenaIcons.copy,
                   tooltip: _copied ? '已复制' : '复制代码',
                   size: AthenaSize.controlSm,
                   iconSize: AthenaSize.iconSm,

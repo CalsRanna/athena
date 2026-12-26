@@ -175,6 +175,40 @@ void main() {
     expect(controller.selectedSessionId, 's1');
   });
 
+  testWidgets('command palette navigates with arrow keys and enter', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final controller = WorkbenchController(
+      connection: _PaletteConnection(),
+      locateDaemon: () async => _endpoint,
+      pickProject: () async => null,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      AthenaApp(home: AthenaWorkbenchPage(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '打开会话');
+    await tester.pump();
+    expect(find.text('打开会话：会话一'), findsOneWidget);
+    expect(find.text('打开会话：会话二'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('搜索命令或会话…'), findsNothing);
+    expect(controller.selectedSessionId, 's2');
+  });
+
   testWidgets('control+K opens the palette and escape closes it', (
     tester,
   ) async {

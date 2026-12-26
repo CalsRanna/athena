@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../icons/athena_icons.dart';
 import '../theme/athena_tokens.dart';
 import '../tokens/athena_colors.dart';
 import '../tokens/athena_typography.dart';
@@ -32,13 +33,13 @@ class AthenaAgentMark extends StatelessWidget {
       );
     }
     final (Color baseColor, IconData? icon, String? glyph) = switch (id) {
-      'fake' => (colors.agentViolet, Icons.smart_toy_rounded, null),
-      'codex' => (colors.agentGreen, Icons.terminal_rounded, null),
+      'fake' => (colors.agentViolet, AthenaIcons.bot, null),
+      'codex' => (colors.agentGreen, AthenaIcons.terminal, null),
       'pi' => (colors.controlOn, null, 'π'),
-      'antigravity' => (colors.agentTeal, Icons.public_rounded, null),
-      'opencode' => (colors.agentAmber, Icons.code_rounded, null),
-      'gemini' => (colors.agentTeal, Icons.auto_awesome_rounded, null),
-      _ => (colors.agentSlate, Icons.auto_awesome_rounded, null),
+      'antigravity' => (colors.agentTeal, AthenaIcons.publicGlobe, null),
+      'opencode' => (colors.agentAmber, AthenaIcons.code, null),
+      'gemini' => (colors.agentTeal, AthenaIcons.sparkles, null),
+      _ => (colors.agentSlate, AthenaIcons.sparkles, null),
     };
     final color = tint ?? baseColor;
     if (glyph != null) {

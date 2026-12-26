@@ -17,7 +17,7 @@ class MainFlutterWindow: NSWindow {
     }
     self.isMovableByWindowBackground = false
     self.backgroundColor = NSColor.windowBackgroundColor
-    self.minSize = NSSize(width: 860, height: 560)
+    self.minSize = NSSize(width: 760, height: 520)
 
     // 应用顶栏空白处按下时交给系统拖动窗口。
     let windowChannel = FlutterMethodChannel(
@@ -43,5 +43,18 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
+
+    // 首次启动的默认 800×600 窗口略小，等窗口加载完成后放大到更接近 Kettu 的工作台尺寸并居中。
+    let initialFrame = self.frame
+    if abs(initialFrame.width - 800) < 1 && abs(initialFrame.height - 600) < 1 {
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        let visible = NSScreen.main?.visibleFrame ?? initialFrame
+        let width = min(1240, visible.width * 0.9)
+        let height = min(800, visible.height * 0.9)
+        self.setContentSize(NSSize(width: width, height: height))
+        self.center()
+      }
+    }
   }
 }

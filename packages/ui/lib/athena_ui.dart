@@ -15,6 +15,7 @@ export 'src/components/athena_marks.dart';
 export 'src/components/athena_pressable.dart';
 export 'src/components/athena_segmented.dart';
 export 'src/components/athena_tooltip.dart';
+export 'src/icons/athena_icons.dart';
 export 'src/theme/athena_theme.dart';
 export 'src/theme/athena_tokens.dart';
 export 'src/tokens/athena_colors.dart';

@@ -40,6 +40,8 @@ abstract final class AthenaSize {
 
   /// 会话侧栏宽度（Kettu `SIDEBAR_WIDTH_DEFAULT`）。
   static const double sidebarWidth = 272;
+  static const double sidebarMinWidth = 220;
+  static const double sidebarMaxWidth = 400;
 
   /// 右侧面板宽度。
   static const double diffPanelWidth = 420;

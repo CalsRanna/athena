@@ -1,0 +1,94 @@
+import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+/// 全站统一的图标集：全部来自 Lucide 图标库。
+///
+/// UI 代码只通过这里的语义名引用图标，不直接依赖 Material Icons。
+abstract final class AthenaIcons {
+  /// 在 `main()` 开头调用一次，便于发布构建裁剪未使用的图标字体。
+  static void ensureTreeShaking() => LucideIcons.forceCompileTimeTreeShaking();
+
+  static const IconData add = LucideIcons.plus;
+  static const IconData arrowDown = LucideIcons.arrowDown;
+  static const IconData arrowUp = LucideIcons.arrowUp;
+  static const IconData artifacts = LucideIcons.package;
+  static const IconData bot = LucideIcons.bot;
+  static const IconData bug = LucideIcons.bug;
+  static const IconData callSplit = LucideIcons.gitFork;
+  static const IconData cancel = LucideIcons.circleX;
+  static const IconData chatBubble = LucideIcons.messageCircle;
+  static const IconData checkbox = LucideIcons.squareCheck;
+  static const IconData checkboxBlank = LucideIcons.square;
+  static const IconData check = LucideIcons.check;
+  static const IconData checkCircle = LucideIcons.circleCheck;
+  static const IconData checklist = LucideIcons.listChecks;
+  static const IconData chevronDown = LucideIcons.chevronDown;
+  static const IconData chevronRight = LucideIcons.chevronRight;
+  static const IconData close = LucideIcons.x;
+  static const IconData code = LucideIcons.code;
+  static const IconData command = LucideIcons.command;
+  static const IconData copy = LucideIcons.copy;
+  static const IconData createFolder = LucideIcons.folderPlus;
+  static const IconData dashboard = LucideIcons.layoutDashboard;
+  static const IconData description = LucideIcons.fileText;
+  static const IconData devices = LucideIcons.monitorSmartphone;
+  static const IconData diff = LucideIcons.fileDiff;
+  static const IconData download = LucideIcons.download;
+  static const IconData donut = LucideIcons.chartPie;
+  static const IconData error = LucideIcons.circleAlert;
+  static const IconData errorOutline = LucideIcons.circleAlert;
+  static const IconData extension = LucideIcons.puzzle;
+  static const IconData file = LucideIcons.file;
+  static const IconData folder = LucideIcons.folder;
+  static const IconData folderOff = LucideIcons.folderX;
+  static const IconData folderOpen = LucideIcons.folderOpen;
+  static const IconData gppMaybe = LucideIcons.shieldAlert;
+  static const IconData gitBranch = LucideIcons.gitBranch;
+  static const IconData gridView = LucideIcons.layoutGrid;
+  static const IconData help = LucideIcons.circleHelp;
+  static const IconData hourglass = LucideIcons.hourglass;
+  static const IconData inbox = LucideIcons.inbox;
+  static const IconData info = LucideIcons.info;
+  static const IconData keyboardArrowDown = LucideIcons.chevronDown;
+  static const IconData language = LucideIcons.languages;
+  static const IconData menuBook = LucideIcons.bookOpen;
+  static const IconData moon = LucideIcons.moon;
+  static const IconData newReleases = LucideIcons.sparkles;
+  static const IconData notifications = LucideIcons.bell;
+  static const IconData openInNew = LucideIcons.externalLink;
+  static const IconData palette = LucideIcons.palette;
+  static const IconData pause = LucideIcons.circlePause;
+  static const IconData plug = LucideIcons.plug;
+  static const IconData psychology = LucideIcons.brain;
+  static const IconData publicGlobe = LucideIcons.globe;
+  static const IconData radioChecked = LucideIcons.circleDot;
+  static const IconData radioUnchecked = LucideIcons.circle;
+  static const IconData save = LucideIcons.save;
+  static const IconData schedule = LucideIcons.clock;
+  static const IconData schema = LucideIcons.workflow;
+  static const IconData science = LucideIcons.flaskConical;
+  static const IconData settings = LucideIcons.settings2;
+  static const IconData search = LucideIcons.search;
+  static const IconData send = LucideIcons.send;
+  static const IconData shield = LucideIcons.shield;
+  static const IconData square = LucideIcons.square;
+  static const IconData stopCircle = LucideIcons.circleStop;
+  static const IconData store = LucideIcons.store;
+  static const IconData subdirectoryArrow = LucideIcons.cornerDownRight;
+  static const IconData sun = LucideIcons.sun;
+  static const IconData sunMoon = LucideIcons.sunMoon;
+  static const IconData swapHorizontal = LucideIcons.arrowLeftRight;
+  static const IconData sync = LucideIcons.refreshCw;
+  static const IconData systemUpdate = LucideIcons.refreshCw;
+  static const IconData terminal = LucideIcons.squareTerminal;
+  static const IconData trash = LucideIcons.trash2;
+  static const IconData verified = LucideIcons.badgeCheck;
+  static const IconData viewColumn = LucideIcons.columns2;
+  static const IconData sidebar = LucideIcons.panelRight;
+  static const IconData warning = LucideIcons.triangleAlert;
+  static const IconData wrench = LucideIcons.wrench;
+  static const IconData edit = LucideIcons.squarePen;
+  static const IconData ellipsis = LucideIcons.ellipsis;
+  static const IconData block = LucideIcons.ban;
+  static const IconData sparkles = LucideIcons.sparkles;
+}

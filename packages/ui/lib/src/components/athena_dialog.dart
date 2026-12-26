@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../icons/athena_icons.dart';
 import '../theme/athena_tokens.dart';
 import '../tokens/athena_radius.dart';
 import '../tokens/athena_shadows.dart';
@@ -114,7 +115,7 @@ class AthenaDialog extends StatelessWidget {
                               ),
                               if (onClose != null)
                                 AthenaIconButton(
-                                  icon: Icons.close_rounded,
+                                  icon: AthenaIcons.close,
                                   tooltip: closeTooltip,
                                   onPressed: onClose,
                                 ),
