@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 
 Future<void> _waitForTurnEnd(
   Stream<HostEvent> events,
-  void Function() trigger,
+  Future<void> Function() trigger,
   List<HostEvent> sink,
 ) async {
   final done = Completer<void>();
@@ -27,7 +27,7 @@ Future<void> _waitForTurnEnd(
       done.complete();
     }
   });
-  trigger();
+  await trigger();
   try {
     await done.future.timeout(const Duration(seconds: 2));
   } finally {
@@ -35,11 +35,33 @@ Future<void> _waitForTurnEnd(
   }
 }
 
+AgentHost _fakeHost({Duration delay = Duration.zero}) => AgentHost(
+  drivers: {'fake': FakeAgentDriver(agent: FakeAgent(chunkDelay: delay))},
+);
+
+class _FailingDriver implements AgentDriver {
+  @override
+  String get id => 'broken';
+
+  @override
+  String get name => 'Broken Agent';
+
+  @override
+  String? get executable => null;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<AgentSession> start({required String cwd}) async =>
+      throw StateError('spawn failed');
+}
+
 void main() {
   late AgentHost host;
 
   setUp(() {
-    host = AgentHost(fakeAgent: const FakeAgent(chunkDelay: Duration.zero));
+    host = _fakeHost();
   });
 
   tearDown(() => host.close());
@@ -47,8 +69,8 @@ void main() {
   test('create with prompt streams entries and patches to turn end', () async {
     final events = <HostEvent>[];
     late SessionSummary summary;
-    await _waitForTurnEnd(host.events, () {
-      summary = host.createSession(
+    await _waitForTurnEnd(host.events, () async {
+      summary = await host.createSession(
         const SessionsCreateParams(
           agentId: 'fake',
           projectPath: null,
@@ -119,6 +141,7 @@ void main() {
     expect(
       summaryStatuses,
       containsAllInOrder([
+        SessionStatus.starting,
         SessionStatus.ready,
         SessionStatus.running,
         SessionStatus.ready,
@@ -127,7 +150,7 @@ void main() {
   });
 
   test('prompt after create adds a user entry and runs a turn', () async {
-    final summary = host.createSession(
+    final summary = await host.createSession(
       const SessionsCreateParams(
         agentId: 'fake',
         projectPath: '/tmp/project',
@@ -139,11 +162,9 @@ void main() {
     expect(summary.title, 'Explicit title');
 
     final events = <HostEvent>[];
-    await _waitForTurnEnd(
-      host.events,
-      () => host.prompt(summary.id, const [TextUserContent(text: 'again')]),
-      events,
-    );
+    await _waitForTurnEnd(host.events, () async {
+      await host.prompt(summary.id, const [TextUserContent(text: 'again')]);
+    }, events);
 
     final snapshot = host.openSession(summary.id);
     expect(snapshot.entries.first, isA<UserEntry>());
@@ -152,23 +173,20 @@ void main() {
   });
 
   test('rejects a second prompt while a turn is running', () async {
-    final slowHost = AgentHost(
-      fakeAgent: const FakeAgent(chunkDelay: Duration(milliseconds: 15)),
-    );
+    final slowHost = _fakeHost(delay: const Duration(milliseconds: 15));
     addTearDown(slowHost.close);
 
-    final summary = slowHost.createSession(
+    final summary = await slowHost.createSession(
       const SessionsCreateParams(agentId: 'fake', projectPath: '/tmp/project'),
     );
-    slowHost.prompt(summary.id, const [TextUserContent(text: 'first')]);
+    await slowHost.prompt(summary.id, const [TextUserContent(text: 'first')]);
     expect(
       slowHost.openSession(summary.id).session.status,
       SessionStatus.running,
     );
 
-    expect(
-      () =>
-          slowHost.prompt(summary.id, const [TextUserContent(text: 'second')]),
+    await expectLater(
+      slowHost.prompt(summary.id, const [TextUserContent(text: 'second')]),
       throwsA(
         isA<HostException>().having(
           (error) => error.code,
@@ -194,7 +212,51 @@ void main() {
     );
   });
 
-  test('throws notFound for unknown sessions', () {
+  test('reports a failed driver start and keeps the session usable', () async {
+    final failingHost = AgentHost(drivers: {'broken': _FailingDriver()});
+    addTearDown(failingHost.close);
+
+    final summary = await failingHost.createSession(
+      const SessionsCreateParams(agentId: 'broken', projectPath: null),
+    );
+    expect(summary.status, SessionStatus.failed);
+    expect(summary.error, contains('spawn failed'));
+
+    await expectLater(
+      failingHost.prompt(summary.id, const [TextUserContent(text: 'hi')]),
+      throwsA(
+        isA<HostException>().having(
+          (error) => error.code,
+          'code',
+          PortErrorCode.agentUnavailable,
+        ),
+      ),
+    );
+  });
+
+  test('rejects unknown agents', () async {
+    await expectLater(
+      host.createSession(
+        const SessionsCreateParams(agentId: 'nope', projectPath: null),
+      ),
+      throwsA(
+        isA<HostException>().having(
+          (error) => error.code,
+          'code',
+          PortErrorCode.invalidParams,
+        ),
+      ),
+    );
+  });
+
+  test('lists registered agents with availability', () {
+    final agents = host.listAgents();
+    final fake = agents.singleWhere((agent) => agent.id == 'fake');
+    expect(fake.available, isTrue);
+    expect(fake.executable, isNull);
+  });
+
+  test('throws notFound for unknown sessions', () async {
     expect(
       () => host.openSession('missing'),
       throwsA(
@@ -207,13 +269,17 @@ void main() {
     );
     expect(() => host.cancel('missing'), throwsA(isA<HostException>()));
     expect(() => host.watch('missing'), throwsA(isA<HostException>()));
+    await expectLater(
+      host.prompt('missing', const [TextUserContent(text: 'hi')]),
+      throwsA(isA<HostException>()),
+    );
   });
 
-  test('lists and filters sessions', () {
-    final first = host.createSession(
+  test('lists and filters sessions', () async {
+    final first = await host.createSession(
       const SessionsCreateParams(agentId: 'fake', projectPath: '/repo/a'),
     );
-    final second = host.createSession(
+    final second = await host.createSession(
       const SessionsCreateParams(agentId: 'fake', projectPath: null),
     );
     expect(host.listSessions(), hasLength(2));
@@ -222,30 +288,30 @@ void main() {
     expect(host.listSessions().map((s) => s.id), contains(second.id));
   });
 
-  test('snapshot from an index returns the remaining entries', () {
-    final summary = host.createSession(
+  test('snapshot from an index returns the remaining entries', () async {
+    final summary = await host.createSession(
       const SessionsCreateParams(
         agentId: 'fake',
         projectPath: null,
         prompt: [TextUserContent(text: 'hi')],
       ),
     );
-    // 等待首回合结束。
     final completer = Completer<void>();
     final subscription = host.events.listen((event) {
       if (!completer.isCompleted &&
           event is SessionSummaryEvent &&
           event.summary.id == summary.id &&
-          event.summary.status == SessionStatus.ready) {
+          event.summary.status == SessionStatus.ready &&
+          event.summary.title == 'hi') {
         completer.complete();
       }
     });
     addTearDown(subscription.cancel);
-    return completer.future.then((_) {
-      final full = host.openSession(summary.id);
-      final sliced = host.snapshot(summary.id, from: 2);
-      expect(sliced.entries, hasLength(full.entries.length - 2));
-      expect(sliced.entries.first.id, full.entries[2].id);
-    });
+    await completer.future.timeout(const Duration(seconds: 2));
+
+    final full = host.openSession(summary.id);
+    final sliced = host.snapshot(summary.id, from: 2);
+    expect(sliced.entries, hasLength(full.entries.length - 2));
+    expect(sliced.entries.first.id, full.entries[2].id);
   });
 }

@@ -2,7 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:athena_core/athena_core.dart';
-import 'package:athena_fake_agent/athena_fake_agent.dart';
+
+import 'driver/driver.dart';
+import 'driver/drivers.dart';
+
+export 'driver/driver.dart';
+export 'driver/drivers.dart';
+export 'driver/executable.dart';
+export 'driver/fake_driver.dart';
 
 /// agent host 方法失败时抛出的错误，daemon 会将其映射为 `PortErrorResponse`。
 class HostException implements Exception {
@@ -15,15 +22,18 @@ class HostException implements Exception {
   String toString() => 'HostException(${code.wireName}): $message';
 }
 
-/// M0 阶段的 agent host：内存会话 + 假 Agent 驱动。
+/// agent host：内存会话 + 可插拔 Agent 驱动。
 ///
-/// 目前只驱动 [FakeAgent]，真实 Agent 协议驱动在 M1 接入。
+/// 每个会话绑定一个 [AgentDriver]；驱动把流式事件交给 host，host 映射成线程条目与补丁。
 class AgentHost {
-  AgentHost({FakeAgent? fakeAgent, int Function()? now})
-    : _fakeAgent = fakeAgent ?? const FakeAgent(),
+  AgentHost({Map<String, AgentDriver>? drivers, int Function()? now})
+    : _drivers = {
+        for (final driver in defaultDrivers()) driver.id: driver,
+        ...?drivers,
+      },
       _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
-  final FakeAgent _fakeAgent;
+  final Map<String, AgentDriver> _drivers;
   final int Function() _now;
   final String _epoch =
       'epoch-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
@@ -38,6 +48,17 @@ class AgentHost {
 
   String get epoch => _epoch;
 
+  /// 已注册的 Agent 目录（含本机可执行文件检测结果）。
+  List<AgentInfo> listAgents() => [
+    for (final driver in _drivers.values)
+      AgentInfo(
+        id: driver.id,
+        name: driver.name,
+        available: driver.isAvailable,
+        executable: driver.executable,
+      ),
+  ];
+
   List<SessionSummary> listSessions({
     String? projectPath,
     bool excludeArchived = false,
@@ -48,8 +69,15 @@ class AgentHost {
         _summaryOf(session),
   ];
 
-  /// 创建会话；带 [SessionsCreateParams.prompt] 时随后启动首回合。
-  SessionSummary createSession(SessionsCreateParams params) {
+  /// 创建会话并启动对应的 Agent 驱动；带 [SessionsCreateParams.prompt] 时随后启动首回合。
+  Future<SessionSummary> createSession(SessionsCreateParams params) async {
+    final driver = _drivers[params.agentId];
+    if (driver == null) {
+      throw HostException(
+        PortErrorCode.invalidParams,
+        'Unknown agent: ${params.agentId}',
+      );
+    }
     final id = 's${++_nextSessionNumber}';
     final now = _now();
     final session = _SessionState(
@@ -58,7 +86,7 @@ class AgentHost {
       projectPath: params.projectPath ?? _scratchPath(id),
       scratch: params.projectPath == null,
       title: params.title,
-      status: SessionStatus.ready,
+      status: SessionStatus.starting,
       attention: SessionAttention.none,
       permissionCount: 0,
       createdAt: now,
@@ -69,10 +97,30 @@ class AgentHost {
     _sessions[id] = session;
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
 
+    try {
+      final driverSession = await driver.start(cwd: session.projectPath);
+      session
+        ..driverSession = driverSession
+        ..agentSessionId = driverSession.agentSessionId
+        ..status = SessionStatus.ready
+        ..updatedAt = _now();
+    } on Object catch (error) {
+      session
+        ..status = SessionStatus.failed
+        ..error = formatPortErrorMessage(error)
+        ..updatedAt = _now();
+    }
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+
     final prompt = params.prompt;
-    if (prompt != null && prompt.isNotEmpty) {
+    if (prompt != null &&
+        prompt.isNotEmpty &&
+        session.status == SessionStatus.ready) {
       scheduleMicrotask(() {
-        if (!_closed && _sessions[id] == session && session.turn == null) {
+        if (!_closed &&
+            _sessions[id] == session &&
+            session.turn == null &&
+            session.driverSession != null) {
           _startTurn(session, prompt);
         }
       });
@@ -110,19 +158,25 @@ class AgentHost {
     );
   }
 
-  /// 打开会话；M0 阶段事件广播给所有连接，不区分订阅者。
+  /// 打开会话；当前阶段事件广播给所有连接，不区分订阅者。
   void watch(String sessionId) {
     _requireSession(sessionId);
   }
 
-  /// 取消关注；M0 阶段为空操作。
+  /// 取消关注；当前阶段为空操作。
   void unwatch(String sessionId) {
     _requireSession(sessionId);
   }
 
   /// 向会话发送一条消息，启动新回合。
-  void prompt(String sessionId, List<UserContent> content) {
+  Future<void> prompt(String sessionId, List<UserContent> content) async {
     final session = _requireSession(sessionId);
+    if (session.driverSession == null) {
+      throw HostException(
+        PortErrorCode.agentUnavailable,
+        session.error ?? 'Agent is not ready',
+      );
+    }
     if (session.turn != null) {
       throw const HostException(
         PortErrorCode.busy,
@@ -137,6 +191,8 @@ class AgentHost {
     final session = _requireSession(sessionId);
     final turn = session.turn;
     if (turn == null) return;
+    final driverSession = session.driverSession;
+    if (driverSession != null) unawaited(driverSession.cancel());
     _completeTurn(session, turn, StopReason.cancelled);
   }
 
@@ -149,6 +205,7 @@ class AgentHost {
         session.turn = null;
         await turn.subscription?.cancel();
       }
+      await session.driverSession?.dispose();
     }
     await _events.close();
   }
@@ -169,6 +226,7 @@ class AgentHost {
       'athena-scratch-$id';
 
   void _startTurn(_SessionState session, List<UserContent> content) {
+    final driverSession = session.driverSession!;
     final now = _now();
     final title = session.title ?? _deriveTitle(content);
     session
@@ -201,45 +259,89 @@ class AgentHost {
     ]);
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
 
-    final turn = _TurnState(session: session);
+    final turn = _TurnState();
     session.turn = turn;
-    turn.subscription = _fakeAgent
-        .runTurn(_promptText(content))
-        .listen(
-          (event) => _handleFakeEvent(session, turn, event),
-          onError: (Object _) =>
-              _completeTurn(session, turn, StopReason.cancelled),
-          onDone: () {
-            if (!turn.finished) {
-              _completeTurn(session, turn, StopReason.endTurn);
-            }
-          },
+
+    final Stream<DriverEvent> stream;
+    try {
+      stream = driverSession.runTurn(
+        AgentTurnInput(text: _promptText(content), content: content),
+      );
+    } on Object catch (error) {
+      _addNotice(
+        session,
+        NoticeSeverity.error,
+        'Agent 无法开始回合',
+        formatPortErrorMessage(error),
+      );
+      _completeTurn(session, turn, StopReason.cancelled);
+      return;
+    }
+
+    turn.subscription = stream.listen(
+      (event) => _handleDriverEvent(session, turn, event),
+      onError: (Object error) {
+        if (turn.finished) return;
+        _addNotice(
+          session,
+          NoticeSeverity.error,
+          'Agent 出错',
+          formatPortErrorMessage(error),
         );
+        _completeTurn(session, turn, StopReason.cancelled);
+      },
+      onDone: () {
+        if (turn.finished) return;
+        _addNotice(
+          session,
+          NoticeSeverity.error,
+          'Agent 连接已结束',
+          'Agent 在没有结束回合的情况下关闭了连接。',
+        );
+        _completeTurn(session, turn, StopReason.cancelled);
+      },
+    );
   }
 
-  void _handleFakeEvent(
+  void _handleDriverEvent(
     _SessionState session,
     _TurnState turn,
-    FakeAgentEvent event,
+    DriverEvent event,
   ) {
     if (turn.finished) return;
     switch (event) {
-      case FakeThoughtDelta(:final text):
+      case DriverThoughtDelta(:final text):
         _appendThought(session, turn, text);
-      case FakeToolStarted(
+      case DriverToolStarted(
         :final id,
         :final title,
         :final toolKind,
         :final rawInput,
       ):
         _finishThought(session, turn);
-        _startTool(session, turn, id, title, toolKind, rawInput);
-      case FakeToolCompleted(:final id, :final markdown):
-        _completeTool(session, turn, id, markdown);
-      case FakeTextDelta(:final text):
+        _startTool(session, turn, id, title, toolKind, rawInput ?? '');
+      case DriverToolUpdated(
+        :final id,
+        :final status,
+        :final content,
+        :final title,
+      ):
+        _updateTool(
+          session,
+          turn,
+          id,
+          status: status,
+          content: content,
+          title: title,
+        );
+      case DriverPlanUpdated(:final items):
+        _updatePlan(session, turn, items);
+      case DriverError(:final message):
+        _addNotice(session, NoticeSeverity.error, 'Agent 出错', message);
+      case DriverTextDelta(:final text):
         _finishThought(session, turn);
         _appendAgentText(session, turn, text);
-      case FakeTurnEnded(:final stopReason):
+      case DriverTurnEnded(:final stopReason):
         _completeTurn(session, turn, stopReason);
     }
   }
@@ -292,24 +394,23 @@ class AgentHost {
   void _startTool(
     _SessionState session,
     _TurnState turn,
-    String fakeId,
+    String driverToolId,
     String title,
     ToolKind toolKind,
     String rawInput,
   ) {
     final id = session.nextEntryId();
-    turn.toolEntryIds[fakeId] = id;
-    const pending = ToolStatus.pending;
+    turn.toolEntryIds[driverToolId] = id;
     final pendingEntry = ToolEntry(
       id: id,
       title: title,
       toolKind: toolKind,
-      status: pending,
+      status: ToolStatus.pending,
       content: const [],
       locations: const [],
       permission: null,
       permissionResult: null,
-      rawInput: rawInput,
+      rawInput: rawInput.isEmpty ? null : rawInput,
     );
     final runningEntry = ToolEntry(
       id: id,
@@ -320,7 +421,7 @@ class AgentHost {
       locations: const [],
       permission: null,
       permissionResult: null,
-      rawInput: rawInput,
+      rawInput: rawInput.isEmpty ? null : rawInput,
     );
     session.entries.add(runningEntry);
     _emitPatchBatch(session, [
@@ -332,43 +433,72 @@ class AgentHost {
     ]);
   }
 
-  void _completeTool(
+  void _updateTool(
     _SessionState session,
     _TurnState turn,
-    String fakeId,
-    String markdown,
-  ) {
-    final id = turn.toolEntryIds[fakeId];
+    String driverToolId, {
+    ToolStatus? status,
+    List<ToolContent>? content,
+    String? title,
+  }) {
+    final id = turn.toolEntryIds[driverToolId];
     if (id == null) return;
     final index = _entryIndex(session, id);
     final previous = session.entries[index] as ToolEntry;
-    final content = <ToolContent>[MarkdownToolContent(markdown: markdown)];
-    session.entries[index] = ToolEntry(
+    final changes = <String, Object?>{
+      if (title != null && title.isNotEmpty) 'title': title,
+      if (status != null) 'status': status.wireName,
+      if (content != null)
+        'content': content.map((item) => item.toJson()).toList(),
+    };
+    if (changes.isEmpty) return;
+    final updated = ThreadEntry.fromJson({...previous.toJson(), ...changes});
+    session.entries[index] = updated;
+    _emitPatchBatch(session, [EntryUpdatePatch(id: id, changes: changes)]);
+  }
+
+  void _updatePlan(
+    _SessionState session,
+    _TurnState turn,
+    List<PlanItem> items,
+  ) {
+    final existingId = turn.planEntryId;
+    if (existingId == null) {
+      final entry = PlanEntry(id: session.nextEntryId(), items: items);
+      turn.planEntryId = entry.id;
+      session.entries.add(entry);
+      _emitPatchBatch(session, [EntryAddPatch(entry: entry)]);
+      return;
+    }
+    final index = _entryIndex(session, existingId);
+    final previous = session.entries[index] as PlanEntry;
+    session.entries[index] = PlanEntry(
       id: previous.id,
-      title: previous.title,
-      toolKind: previous.toolKind,
-      status: ToolStatus.completed,
-      content: content,
-      locations: previous.locations,
-      permission: previous.permission,
-      permissionResult: previous.permissionResult,
-      rawInput: previous.rawInput,
-      description: previous.description,
-      label: previous.label,
-      question: previous.question,
-      questionEnd: previous.questionEnd,
-      planVersion: previous.planVersion,
-      undone: previous.undone,
+      items: items,
+      updatedAt: _now(),
     );
     _emitPatchBatch(session, [
       EntryUpdatePatch(
-        id: id,
-        changes: {
-          'status': ToolStatus.completed.wireName,
-          'content': content.map((item) => item.toJson()).toList(),
-        },
+        id: existingId,
+        changes: {'items': items.map((item) => item.toJson()).toList()},
       ),
     ]);
+  }
+
+  void _addNotice(
+    _SessionState session,
+    NoticeSeverity severity,
+    String title,
+    String description,
+  ) {
+    final entry = NoticeEntry(
+      id: session.nextEntryId(),
+      severity: severity,
+      title: title,
+      description: description,
+    );
+    session.entries.add(entry);
+    _emitPatchBatch(session, [EntryAddPatch(entry: entry)]);
   }
 
   void _appendAgentText(_SessionState session, _TurnState turn, String delta) {
@@ -495,6 +625,7 @@ class AgentHost {
     scratch: session.scratch,
     title: session.title,
     status: session.status,
+    error: session.error,
     attention: session.attention,
     permissionCount: session.permissionCount,
     createdAt: session.createdAt,
@@ -505,8 +636,8 @@ class AgentHost {
     missing: false,
     branch: null,
     pinnedAt: null,
-    archivedAt: null,
-    acpSessionId: session.acpSessionId,
+    archivedAt: session.archivedAt,
+    acpSessionId: session.agentSessionId,
     model: null,
   );
 
@@ -514,7 +645,7 @@ class AgentHost {
     id: session.id,
     agentId: session.agentId,
     projectPath: session.projectPath,
-    acpSessionId: session.acpSessionId,
+    acpSessionId: session.agentSessionId,
     status: session.status,
     title: session.title,
     error: session.error == null ? null : SessionError(message: session.error!),
@@ -574,10 +705,12 @@ class _SessionState {
   final String? parentId;
   final SessionOrigin origin;
   String? error;
-  String? acpSessionId;
+  String? agentSessionId;
   int? archivedAt;
   int? turnStartedAt;
   double? turnStartUsed;
+
+  AgentSession? driverSession;
 
   final List<ThreadEntry> entries = [];
   int seq = 0;
@@ -588,14 +721,12 @@ class _SessionState {
 }
 
 class _TurnState {
-  _TurnState({required this.session});
-
-  final _SessionState session;
   final Stopwatch _stopwatch = Stopwatch()..start();
-  StreamSubscription<FakeAgentEvent>? subscription;
+  StreamSubscription<DriverEvent>? subscription;
   bool finished = false;
   String? thoughtEntryId;
   String? agentEntryId;
+  String? planEntryId;
   final Map<String, String> toolEntryIds = {};
 
   int get elapsedMs => _stopwatch.elapsedMilliseconds;

@@ -82,7 +82,11 @@ void main() {
     server = await DaemonServer.start(
       token: 'test-token',
       agentHost: AgentHost(
-        fakeAgent: const FakeAgent(chunkDelay: Duration.zero),
+        drivers: {
+          'fake': FakeAgentDriver(
+            agent: const FakeAgent(chunkDelay: Duration.zero),
+          ),
+        },
       ),
     );
   });
@@ -191,6 +195,21 @@ void main() {
       patchEvents.every((event) => event.batch.sessionId == summary.id),
       isTrue,
     );
+  });
+
+  test('lists agents through agents.list', () async {
+    final socket = await WebSocket.connect(
+      server.wsUri.toString(),
+      headers: {'Authorization': 'Bearer ${server.token}'},
+    );
+    final client = _TestClient(socket);
+    addTearDown(client.close);
+
+    final result = await client.request(HostMethods.agentsList, {});
+    final agents = decodeAgentInfos(result);
+    final fake = agents.singleWhere((agent) => agent.id == 'fake');
+    expect(fake.available, isTrue);
+    expect(fake.executable, isNull);
   });
 
   test('maps method errors to port errors', () async {

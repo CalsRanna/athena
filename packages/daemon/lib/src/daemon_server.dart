@@ -122,18 +122,18 @@ class DaemonServer {
     }
   }
 
-  void _handleRequest(
+  Future<void> _handleRequest(
     WebSocket socket,
     int id,
     String method,
     Object? rawParams,
-  ) {
+  ) async {
     FromPortMessage response;
     try {
       final params = rawParams == null
           ? const <String, Object?>{}
           : jsonValueMap(rawParams, r'$.params');
-      response = PortResponse(id: id, result: _dispatch(method, params));
+      response = PortResponse(id: id, result: await _dispatch(method, params));
     } on HostException catch (error) {
       response = PortErrorResponse(
         id: id,
@@ -153,8 +153,10 @@ class DaemonServer {
     _send(socket, response);
   }
 
-  Object? _dispatch(String method, JsonMap params) {
+  Future<Object?> _dispatch(String method, JsonMap params) async {
     switch (method) {
+      case HostMethods.agentsList:
+        return _agentHost.listAgents().map((agent) => agent.toJson()).toList();
       case HostMethods.sessionsList:
         final parsed = SessionsListParams.fromJson(params);
         return _agentHost
@@ -165,9 +167,10 @@ class DaemonServer {
             .map((summary) => summary.toJson())
             .toList();
       case HostMethods.sessionsCreate:
-        return _agentHost
-            .createSession(SessionsCreateParams.fromJson(params))
-            .toJson();
+        final summary = await _agentHost.createSession(
+          SessionsCreateParams.fromJson(params),
+        );
+        return summary.toJson();
       case HostMethods.sessionsOpen:
         return _agentHost
             .openSession(SessionIdParams.fromJson(params).sessionId)
@@ -185,7 +188,7 @@ class DaemonServer {
         return null;
       case HostMethods.sessionsPrompt:
         final parsed = SessionsPromptParams.fromJson(params);
-        _agentHost.prompt(parsed.sessionId, parsed.content);
+        await _agentHost.prompt(parsed.sessionId, parsed.content);
         return null;
       case HostMethods.sessionsCancel:
         _agentHost.cancel(SessionIdParams.fromJson(params).sessionId);

@@ -1,0 +1,5 @@
+import 'driver.dart';
+import 'fake_driver.dart';
+
+/// 默认可用的 Agent 驱动集合（按 UI 展示顺序）。
+List<AgentDriver> defaultDrivers() => const [FakeAgentDriver()];
