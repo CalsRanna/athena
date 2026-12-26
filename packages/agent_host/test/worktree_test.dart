@@ -58,7 +58,10 @@ class _CwdDriver implements AgentDriver {
   bool get isAvailable => true;
 
   @override
-  Future<AgentSession> start({required String cwd}) async {
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  }) async {
     lastCwd = cwd;
     return _NoopSession();
   }

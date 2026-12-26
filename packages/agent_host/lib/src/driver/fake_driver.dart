@@ -22,8 +22,10 @@ class FakeAgentDriver implements AgentDriver {
   bool get isAvailable => true;
 
   @override
-  Future<AgentSession> start({required String cwd}) async =>
-      _FakeAgentSession(agent);
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  }) async => _FakeAgentSession(agent);
 }
 
 class _FakeAgentSession implements AgentSession {

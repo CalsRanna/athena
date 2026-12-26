@@ -53,8 +53,64 @@ class _FailingDriver implements AgentDriver {
   bool get isAvailable => true;
 
   @override
-  Future<AgentSession> start({required String cwd}) async =>
-      throw StateError('spawn failed');
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  }) async => throw StateError('spawn failed');
+}
+
+class _ProbeDriver implements AgentDriver {
+  Map<String, String>? lastEnvironment;
+  String? lastText;
+
+  @override
+  String get id => 'probe';
+
+  @override
+  String get name => 'Probe Agent';
+
+  @override
+  String? get executable => null;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  }) async {
+    lastEnvironment = environment;
+    return _ProbeSession(this);
+  }
+}
+
+class _ProbeSession implements AgentSession {
+  _ProbeSession(this.driver);
+
+  final _ProbeDriver driver;
+
+  @override
+  String? get agentSessionId => 'probe-session';
+
+  @override
+  Stream<DriverEvent> runTurn(AgentTurnInput input) async* {
+    driver.lastText = input.text;
+    yield const DriverTextDelta('probe reply');
+    yield const DriverTurnEnded();
+  }
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> respondPermission(
+    String requestId,
+    PermissionAnswer answer,
+  ) async {}
+
+  @override
+  Future<void> dispose() async {}
 }
 
 void main() {
@@ -351,6 +407,84 @@ void main() {
     expect(usage.models.single.model, 'fake-model');
     expect(usage.models.single.inputTokens, 'hello world'.length);
   });
+
+  test(
+    'injects plugin instructions and environment into every agent',
+    () async {
+      final probe = _ProbeDriver();
+      var instructions = ['PLUGIN_RULE: answer briefly'];
+      var environment = {'ATHENA_PLUGIN_TEST': '1'};
+      final pluginHost = AgentHost(
+        drivers: {
+          'fake': FakeAgentDriver(
+            agent: const FakeAgent(chunkDelay: Duration.zero),
+          ),
+          'probe': probe,
+        },
+        instructionsProvider: () => instructions,
+        environmentProvider: () => environment,
+      );
+      addTearDown(pluginHost.close);
+
+      final fakeEvents = <HostEvent>[];
+      late SessionSummary fakeSummary;
+      await _waitForTurnEnd(pluginHost.events, () async {
+        fakeSummary = await pluginHost.createSession(
+          const SessionsCreateParams(
+            agentId: 'fake',
+            projectPath: null,
+            prompt: [TextUserContent(text: 'hello')],
+          ),
+        );
+      }, fakeEvents);
+      final fakeReply = pluginHost
+          .openSession(fakeSummary.id)
+          .entries
+          .whereType<AgentEntry>()
+          .single;
+      expect(fakeReply.markdown, contains('PLUGIN_RULE'));
+      expect(fakeReply.markdown, contains('hello'));
+
+      final probeEvents = <HostEvent>[];
+      late SessionSummary probeSummary;
+      await _waitForTurnEnd(pluginHost.events, () async {
+        probeSummary = await pluginHost.createSession(
+          const SessionsCreateParams(
+            agentId: 'probe',
+            projectPath: null,
+            prompt: [TextUserContent(text: 'probe question')],
+          ),
+        );
+      }, probeEvents);
+      expect(probe.lastEnvironment?['ATHENA_PLUGIN_TEST'], '1');
+      expect(probe.lastText, contains('PLUGIN_RULE'));
+      expect(probe.lastText, contains('probe question'));
+      final visibleUser = pluginHost
+          .openSession(probeSummary.id)
+          .entries
+          .whereType<UserEntry>()
+          .single;
+      expect(
+        (visibleUser.content.single as TextUserContent).text,
+        'probe question',
+      );
+
+      instructions = [];
+      environment = {};
+      final offEvents = <HostEvent>[];
+      await _waitForTurnEnd(pluginHost.events, () async {
+        await pluginHost.createSession(
+          const SessionsCreateParams(
+            agentId: 'probe',
+            projectPath: null,
+            prompt: [TextUserContent(text: 'later')],
+          ),
+        );
+      }, offEvents);
+      expect(probe.lastEnvironment, isNull);
+      expect(probe.lastText, 'later');
+    },
+  );
 
   test('attaches a subagent entry to the parent session', () async {
     final parent = await host.createSession(

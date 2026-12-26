@@ -6,6 +6,7 @@ library;
 export 'src/protocol/agent_protocol.dart';
 export 'src/protocol/artifact_contract.dart';
 export 'src/protocol/daemon_endpoint.dart';
+export 'src/protocol/extension_contract.dart';
 export 'src/protocol/host_contract.dart';
 export 'src/protocol/json.dart';
 export 'src/protocol/port_rpc.dart';

@@ -34,18 +34,22 @@ class ClaudeDriver implements AgentDriver {
   bool get isAvailable => findExecutable(executable) != null;
 
   @override
-  Future<AgentSession> start({required String cwd}) async {
-    final session = _ClaudeSession(this, cwd);
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  }) async {
+    final session = _ClaudeSession(this, cwd, environment);
     await session.start();
     return session;
   }
 }
 
 class _ClaudeSession implements AgentSession {
-  _ClaudeSession(this._driver, this._cwd);
+  _ClaudeSession(this._driver, this._cwd, this._environment);
 
   final ClaudeDriver _driver;
   final String _cwd;
+  final Map<String, String>? _environment;
   Process? _process;
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
@@ -84,6 +88,7 @@ class _ClaudeSession implements AgentSession {
       executablePath,
       args,
       workingDirectory: _cwd,
+      environment: _environment,
     );
     _process = process;
     _cancelling = false;

@@ -39,18 +39,22 @@ class AcpDriver implements AgentDriver {
   bool get isAvailable => findExecutable(executable) != null;
 
   @override
-  Future<AgentSession> start({required String cwd}) async {
-    final session = _AcpSession(this, cwd);
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  }) async {
+    final session = _AcpSession(this, cwd, environment);
     await session.start();
     return session;
   }
 }
 
 class _AcpSession implements AgentSession {
-  _AcpSession(this._driver, this._cwd);
+  _AcpSession(this._driver, this._cwd, this._environment);
 
   final AcpDriver _driver;
   final String _cwd;
+  final Map<String, String>? _environment;
   Process? _process;
   StreamSubscription<String>? _stdoutSubscription;
   StreamSubscription<String>? _stderrSubscription;
@@ -75,10 +79,12 @@ class _AcpSession implements AgentSession {
     await Directory(_cwd).create(recursive: true);
     final executablePath =
         findExecutable(_driver.executable) ?? _driver.executable;
-    final process = await Process.start(executablePath, [
-      ..._driver.launchPrefix,
-      ..._driver.argsPrefix,
-    ], workingDirectory: _cwd);
+    final process = await Process.start(
+      executablePath,
+      [..._driver.launchPrefix, ..._driver.argsPrefix],
+      workingDirectory: _cwd,
+      environment: _environment,
+    );
     _process = process;
     _stdoutSubscription = process.stdout
         .transform(utf8.decoder)

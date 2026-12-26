@@ -161,6 +161,9 @@ abstract class AgentDriver {
   bool get isAvailable =>
       executable == null || findExecutable(executable!) != null;
 
-  /// 在 [cwd] 中启动一个会话。
-  Future<AgentSession> start({required String cwd});
+  /// 在 [cwd] 中启动一个会话；[environment] 为附加到进程环境的键值（插件注入）。
+  Future<AgentSession> start({
+    required String cwd,
+    Map<String, String>? environment,
+  });
 }

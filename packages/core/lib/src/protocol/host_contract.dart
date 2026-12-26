@@ -71,6 +71,26 @@ abstract final class HostMethods {
   static const String artifactsCommentsList = 'artifacts.comments.list';
   static const String artifactsCommentsAdd = 'artifacts.comments.add';
   static const String artifactsCommentsResolve = 'artifacts.comments.resolve';
+
+  // 扩展生态：插件、Skills、MCP、Bots、Marketplace。
+  static const String pluginsList = 'plugins.list';
+  static const String pluginsInstall = 'plugins.install';
+  static const String pluginsSetEnabled = 'plugins.setEnabled';
+  static const String pluginsUninstall = 'plugins.uninstall';
+  static const String skillsList = 'skills.list';
+  static const String skillsCreate = 'skills.create';
+  static const String skillsUpdate = 'skills.update';
+  static const String skillsDelete = 'skills.delete';
+  static const String mcpList = 'mcp.list';
+  static const String mcpCreate = 'mcp.create';
+  static const String mcpUpdate = 'mcp.update';
+  static const String mcpDelete = 'mcp.delete';
+  static const String botsList = 'bots.list';
+  static const String botsCreate = 'bots.create';
+  static const String botsUpdate = 'bots.update';
+  static const String botsDelete = 'bots.delete';
+  static const String marketplaceList = 'marketplace.list';
+  static const String marketplaceInstall = 'marketplace.install';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

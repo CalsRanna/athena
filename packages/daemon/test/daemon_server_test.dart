@@ -95,6 +95,7 @@ void main() {
       artifactStorePath: '${routineDir.path}/artifacts.json',
       artifactExportDir: '${routineDir.path}/exports',
       artifactPublishedDir: '${routineDir.path}/published',
+      extensionsDir: '${routineDir.path}/extensions',
     );
   });
 
@@ -385,6 +386,69 @@ void main() {
     expect(missing.statusCode, 404);
     await missing.drain<void>();
   });
+
+  test(
+    'marketplace plugin takes effect for sessions through the daemon',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('athena-ext-daemon-');
+      addTearDown(() => temp.delete(recursive: true));
+      final defaultServer = await DaemonServer.start(
+        token: 'ext-token',
+        routineStorePath: '${temp.path}/routines.json',
+        workflowStorePath: '${temp.path}/workflows.json',
+        artifactStorePath: '${temp.path}/artifacts.json',
+        artifactExportDir: '${temp.path}/exports',
+        artifactPublishedDir: '${temp.path}/published',
+        extensionsDir: '${temp.path}/extensions',
+      );
+      addTearDown(defaultServer.close);
+
+      final socket = await WebSocket.connect(
+        defaultServer.wsUri.toString(),
+        headers: {'Authorization': 'Bearer ${defaultServer.token}'},
+      );
+      final client = _TestClient(socket);
+      addTearDown(client.close);
+
+      await client.request(
+        HostMethods.marketplaceInstall,
+        const MarketplaceInstallParams(id: 'chinese-helper').toJson(),
+      );
+      final pluginsRaw = await client.request(
+        HostMethods.pluginsList,
+        const {},
+      );
+      final plugins = [
+        for (final item in jsonValueList(pluginsRaw, r'$'))
+          PluginInfo.fromJson(jsonValueMap(item, r'$[]')),
+      ];
+      expect(plugins.single.id, 'chinese-helper');
+      expect(plugins.single.enabled, isTrue);
+
+      late SessionSummary created;
+      await _waitForTurnDone(client, () async {
+        final raw = await client.request(
+          HostMethods.sessionsCreate,
+          const SessionsCreateParams(
+            agentId: 'fake',
+            projectPath: null,
+            prompt: [TextUserContent(text: 'plugin check')],
+          ).toJson(),
+        );
+        created = SessionSummary.fromJson(jsonValueMap(raw, r'$.create'));
+      });
+      final snapshotRaw = await client.request(
+        HostMethods.sessionsOpen,
+        SessionIdParams(sessionId: created.id).toJson(),
+      );
+      final snapshot = SessionSnapshot.fromJson(
+        jsonValueMap(snapshotRaw, r'$.open'),
+      );
+      final reply = snapshot.entries.whereType<AgentEntry>().single;
+      expect(reply.markdown, contains('中文回答'));
+      expect(reply.markdown, contains('plugin check'));
+    },
+  );
 
   test('discovers and removes the daemon endpoint file', () async {
     final directory = await Directory.systemTemp.createTemp('athena-test-');

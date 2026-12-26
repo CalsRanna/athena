@@ -5,8 +5,10 @@ import 'dart:math';
 
 import 'package:athena_agent_host/athena_agent_host.dart';
 import 'package:athena_core/athena_core.dart';
+import 'package:athena_plugin_host/athena_plugin_host.dart';
 
 import 'artifacts.dart';
+import 'discovery.dart';
 import 'routines.dart';
 import 'workflows.dart';
 
@@ -24,6 +26,7 @@ class DaemonServer {
     required this._routines,
     required this._workflows,
     required this._artifacts,
+    required this._extensions,
   });
 
   static Future<DaemonServer> start({
@@ -39,9 +42,24 @@ class DaemonServer {
     String? artifactStorePath,
     String? artifactExportDir,
     String? artifactPublishedDir,
+    ExtensionRegistry? extensions,
+    String? extensionsDir,
   }) async {
     final http = await HttpServer.bind(host, port);
-    final resolvedHost = agentHost ?? AgentHost();
+    final registry =
+        extensions ??
+        ExtensionRegistry(
+          directory:
+              extensionsDir ??
+              '${athenaHome()}${Platform.pathSeparator}extensions',
+        );
+    await registry.load();
+    final resolvedHost =
+        agentHost ??
+        AgentHost(
+          instructionsProvider: registry.promptInstructions,
+          environmentProvider: registry.agentEnvironment,
+        );
     final scheduler =
         routines ??
         RoutineScheduler(host: resolvedHost, storePath: routineStorePath);
@@ -69,6 +87,7 @@ class DaemonServer {
       routines: scheduler,
       workflows: engine,
       artifacts: store,
+      extensions: registry,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -92,6 +111,7 @@ class DaemonServer {
   final RoutineScheduler _routines;
   final WorkflowEngine _workflows;
   final ArtifactStore _artifacts;
+  final ExtensionRegistry _extensions;
   late final StreamSubscription<HostEvent> _eventsSubscription;
   late final StreamSubscription<WorkflowRun> _workflowSubscription;
   late final StreamSubscription<HttpRequest> _httpSubscription;
@@ -111,6 +131,8 @@ class DaemonServer {
   WorkflowEngine get workflows => _workflows;
 
   ArtifactStore get artifacts => _artifacts;
+
+  ExtensionRegistry get extensions => _extensions;
 
   Uri get wsUri => Uri(scheme: 'ws', host: _host, port: port, path: '/ws');
 
@@ -206,6 +228,11 @@ class DaemonServer {
           : jsonValueMap(rawParams, r'$.params');
       response = PortResponse(id: id, result: await _dispatch(method, params));
     } on HostException catch (error) {
+      response = PortErrorResponse(
+        id: id,
+        error: PortError.fromCode(error.code, error.message),
+      );
+    } on ExtensionException catch (error) {
       response = PortErrorResponse(
         id: id,
         error: PortError.fromCode(error.code, error.message),
@@ -422,6 +449,86 @@ class DaemonServer {
       case HostMethods.artifactsUnpublish:
         await _artifacts.unpublish(ArtifactIdParams.fromJson(params).id);
         return null;
+      case HostMethods.pluginsList:
+        return _extensions
+            .listPlugins()
+            .map((plugin) => plugin.toJson())
+            .toList();
+      case HostMethods.pluginsInstall:
+        final plugin = await _extensions.installPlugin(
+          PluginInstallParams.fromJson(params),
+        );
+        return plugin.toJson();
+      case HostMethods.pluginsSetEnabled:
+        final plugin = await _extensions.setPluginEnabled(
+          PluginSetEnabledParams.fromJson(params),
+        );
+        return plugin.toJson();
+      case HostMethods.pluginsUninstall:
+        await _extensions.uninstallPlugin(
+          ExtensionIdParams.fromJson(params).id,
+        );
+        return null;
+      case HostMethods.skillsList:
+        return _extensions.listSkills().map((skill) => skill.toJson()).toList();
+      case HostMethods.skillsCreate:
+        final skill = await _extensions.createSkill(
+          SkillCreateParams.fromJson(params),
+        );
+        return skill.toJson();
+      case HostMethods.skillsUpdate:
+        final skill = await _extensions.updateSkill(
+          SkillUpdateParams.fromJson(params),
+        );
+        return skill.toJson();
+      case HostMethods.skillsDelete:
+        await _extensions.deleteSkill(ExtensionIdParams.fromJson(params).id);
+        return null;
+      case HostMethods.mcpList:
+        return _extensions
+            .listMcpServers()
+            .map((server) => server.toJson())
+            .toList();
+      case HostMethods.mcpCreate:
+        final server = await _extensions.createMcpServer(
+          McpServerCreateParams.fromJson(params),
+        );
+        return server.toJson();
+      case HostMethods.mcpUpdate:
+        final server = await _extensions.updateMcpServer(
+          McpServerUpdateParams.fromJson(params),
+        );
+        return server.toJson();
+      case HostMethods.mcpDelete:
+        await _extensions.deleteMcpServer(
+          ExtensionIdParams.fromJson(params).id,
+        );
+        return null;
+      case HostMethods.botsList:
+        return _extensions.listBots().map((bot) => bot.toJson()).toList();
+      case HostMethods.botsCreate:
+        final bot = await _extensions.createBot(
+          BotCreateParams.fromJson(params),
+        );
+        return bot.toJson();
+      case HostMethods.botsUpdate:
+        final bot = await _extensions.updateBot(
+          BotUpdateParams.fromJson(params),
+        );
+        return bot.toJson();
+      case HostMethods.botsDelete:
+        await _extensions.deleteBot(ExtensionIdParams.fromJson(params).id);
+        return null;
+      case HostMethods.marketplaceList:
+        return _extensions
+            .listMarketplace()
+            .map((item) => item.toJson())
+            .toList();
+      case HostMethods.marketplaceInstall:
+        final result = await _extensions.installMarketplaceItem(
+          MarketplaceInstallParams.fromJson(params),
+        );
+        return result.toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:

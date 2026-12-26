@@ -33,16 +33,28 @@ class AgentHost {
     Map<String, AgentDriver>? drivers,
     int Function()? now,
     WorktreeManager? worktreeManager,
+    List<String> Function()? instructionsProvider,
+    Map<String, String> Function()? environmentProvider,
   }) : _drivers = {
          for (final driver in defaultDrivers()) driver.id: driver,
          ...?drivers,
        },
        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
-       _worktrees = worktreeManager ?? WorktreeManager();
+       _worktrees = worktreeManager ?? WorktreeManager(),
+       // ignore: prefer_initializing_formals
+       _instructionsProvider = instructionsProvider,
+       // ignore: prefer_initializing_formals
+       _environmentProvider = environmentProvider;
 
   final Map<String, AgentDriver> _drivers;
   final int Function() _now;
   final WorktreeManager _worktrees;
+
+  /// 启用的插件与 Skills 注入的回合附加说明。
+  final List<String> Function()? _instructionsProvider;
+
+  /// 启用的插件注入的 Agent 进程环境变量。
+  final Map<String, String> Function()? _environmentProvider;
   final String _epoch =
       'epoch-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
   final StreamController<HostEvent> _events =
@@ -220,6 +232,7 @@ class AgentHost {
     try {
       final driverSession = await driver.start(
         cwd: worktree?.path ?? resolvedProjectPath,
+        environment: _pluginEnvironment(),
       );
       session
         ..driverSession = driverSession
@@ -574,12 +587,15 @@ class AgentHost {
     }
     AgentSession? temporary;
     try {
-      temporary = await driver.start(cwd: _workspaceRoot(session));
+      temporary = await driver.start(
+        cwd: _workspaceRoot(session),
+        environment: _pluginEnvironment(),
+      );
       final buffer = StringBuffer();
       final errors = <String>[];
       final events = temporary.runTurn(
         AgentTurnInput(
-          text: question,
+          text: _turnText(question),
           content: [TextUserContent(text: question)],
         ),
       );
@@ -689,7 +705,7 @@ class AgentHost {
     final Stream<DriverEvent> stream;
     try {
       stream = driverSession.runTurn(
-        AgentTurnInput(text: _promptText(content), content: content),
+        AgentTurnInput(text: _turnText(_promptText(content)), content: content),
       );
     } on Object catch (error) {
       _addNotice(
@@ -1287,6 +1303,18 @@ class AgentHost {
       if (entry is PlanEntry) return entry;
     }
     return null;
+  }
+
+  Map<String, String>? _pluginEnvironment() {
+    final environment = _environmentProvider?.call();
+    if (environment == null || environment.isEmpty) return null;
+    return environment;
+  }
+
+  String _turnText(String raw) {
+    final instructions = _instructionsProvider?.call() ?? const <String>[];
+    if (instructions.isEmpty) return raw;
+    return '${instructions.join('\n\n')}\n\n$raw';
   }
 
   String _promptText(List<UserContent> content) =>
