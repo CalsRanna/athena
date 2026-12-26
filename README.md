@@ -101,9 +101,10 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
 - **Diff 审查面板**：顶栏按钮打开右侧面板，聚合当前会话里所有文件改动（含 Codex unified diff 与 ACP Diff），按行着色；
 - **Git worktree 隔离**：选择 Git 项目作为工作目录时，新会话自动在 `~/.athena/worktrees/` 下创建独立 worktree 与 `athena/<session>-<suffix>` 分支运行 Agent，侧栏与标题栏显示分支，原仓库当前分支不受影响；
 - **多分屏并行**：最多九个窗格（1 格 / 2×2 / 3×3 网格），每个窗格独立会话、输入框与滚动位置；「+ 分屏」新建空窗格后在侧栏选会话即可并排运行，窗格可关闭，同一会话不会重复打开；
-- **命令面板**：⌘K / Ctrl+K（或侧栏「命令面板 ⌘K」）打开，可搜索并执行新建会话、添加分屏、选择文件夹、清除工作目录、切换 Agent、切换 Diff 面板、打开会话等操作，Esc 关闭；
+- **命令面板**：⌘K / Ctrl+K（或侧栏「命令面板 ⌘K」）打开，可搜索并执行新建会话、添加分屏、选择文件夹、清除工作目录、切换 Agent、切换 Diff 面板、打开/返回总览、打开会话等操作，Esc 关闭；
+- **看板总览**：侧栏「总览」按「等你处理 / 正在运行 / 已完成」三列展示所有会话（标题、Agent、时间、worktree 分支、待授权数），点击卡片直接打开该会话并返回工作台；
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
 M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查）。
-M2 进行中：已完成 Git worktree 隔离、多分屏（最多九格）与并行会话、命令面板；继续做 Fork/插话/交接/子 Agent、通知、看板总览，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M2 进行中：已完成 Git worktree 隔离、多分屏（最多九格）与并行会话、命令面板、看板总览；继续做 Fork/插话/交接/子 Agent、通知，见 [docs/ROADMAP.md](docs/ROADMAP.md)。

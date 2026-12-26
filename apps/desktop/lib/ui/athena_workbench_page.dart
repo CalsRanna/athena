@@ -32,6 +32,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   late final bool _ownsController;
   bool _showDiffPanel = false;
   bool _showPalette = false;
+  bool _showOverview = false;
   final TextEditingController _paletteQuery = TextEditingController();
 
   @override
@@ -51,6 +52,10 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
 
   void _toggleDiffPanel() {
     setState(() => _showDiffPanel = !_showDiffPanel);
+  }
+
+  void _toggleOverview() {
+    setState(() => _showOverview = !_showOverview);
   }
 
   void _openPalette() {
@@ -78,6 +83,10 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
         label: '添加分屏',
         hint: '最多 ${WorkbenchController.maxPanes} 格',
         onRun: () => unawaited(controller.addPane()),
+      ),
+      _PaletteAction(
+        label: _showOverview ? '返回工作台' : '打开总览',
+        onRun: _toggleOverview,
       ),
       _PaletteAction(
         label: '选择文件夹…',
@@ -145,6 +154,8 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
               showDiffPanel: _showDiffPanel,
               onToggleDiffPanel: _toggleDiffPanel,
               onOpenPalette: _openPalette,
+              showOverview: _showOverview,
+              onToggleOverview: _toggleOverview,
             ),
           },
         );
@@ -353,12 +364,16 @@ class _ConnectedWorkbench extends StatelessWidget {
     required this.showDiffPanel,
     required this.onToggleDiffPanel,
     required this.onOpenPalette,
+    required this.showOverview,
+    required this.onToggleOverview,
   });
 
   final WorkbenchController controller;
   final bool showDiffPanel;
   final VoidCallback onToggleDiffPanel;
   final VoidCallback onOpenPalette;
+  final bool showOverview;
+  final VoidCallback onToggleOverview;
 
   @override
   Widget build(BuildContext context) {
@@ -366,15 +381,27 @@ class _ConnectedWorkbench extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Sidebar(controller: controller, onOpenPalette: onOpenPalette),
-        Expanded(
-          child: _PaneGrid(
-            controller: controller,
-            showDiffPanel: showDiffPanel,
-            onToggleDiffPanel: onToggleDiffPanel,
-          ),
+        _Sidebar(
+          controller: controller,
+          onOpenPalette: onOpenPalette,
+          onOpenOverview: onToggleOverview,
         ),
-        if (showDiffPanel) _DiffPanel(diffs: diffs),
+        Expanded(
+          child: showOverview
+              ? _OverviewBoard(
+                  controller: controller,
+                  onOpenSession: (sessionId) {
+                    unawaited(controller.selectSession(sessionId));
+                    onToggleOverview();
+                  },
+                )
+              : _PaneGrid(
+                  controller: controller,
+                  showDiffPanel: showDiffPanel,
+                  onToggleDiffPanel: onToggleDiffPanel,
+                ),
+        ),
+        if (!showOverview && showDiffPanel) _DiffPanel(diffs: diffs),
       ],
     );
   }
@@ -441,11 +468,302 @@ class _PaneGrid extends StatelessWidget {
   }
 }
 
+bool _isWaitingSummary(SessionSummary summary) {
+  return summary.attention == SessionAttention.permission ||
+      summary.status == SessionStatus.awaitingPermission ||
+      summary.attention == SessionAttention.error ||
+      summary.status == SessionStatus.failed ||
+      summary.status == SessionStatus.authRequired;
+}
+
+String _formatClock(int millis) {
+  if (millis <= 0) return '';
+  final date = DateTime.fromMillisecondsSinceEpoch(millis);
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '$hour:$minute';
+}
+
+class _OverviewBoard extends StatelessWidget {
+  const _OverviewBoard({required this.controller, required this.onOpenSession});
+
+  final WorkbenchController controller;
+  final ValueChanged<String> onOpenSession;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final running = <SessionSummary>[];
+    final waiting = <SessionSummary>[];
+    final done = <SessionSummary>[];
+    final sorted = [...controller.sessions]
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    for (final summary in sorted) {
+      if (_isWaitingSummary(summary)) {
+        waiting.add(summary);
+      } else if (summary.status == SessionStatus.running ||
+          summary.status == SessionStatus.starting ||
+          summary.status == SessionStatus.awaitingPermission) {
+        running.add(summary);
+      } else {
+        done.add(summary);
+      }
+    }
+    return Container(
+      color: colors.bgApp,
+      padding: const EdgeInsets.all(AthenaSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '总览',
+                  style: AthenaTextStyles.heading.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '共 ${controller.sessions.length} 个会话',
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AthenaSpacing.lg),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _OverviewColumn(
+                    title: '等你处理',
+                    accent: colors.attention,
+                    summaries: waiting,
+                    onOpenSession: onOpenSession,
+                  ),
+                ),
+                const SizedBox(width: AthenaSpacing.md),
+                Expanded(
+                  child: _OverviewColumn(
+                    title: '正在运行',
+                    accent: colors.controlOn,
+                    summaries: running,
+                    onOpenSession: onOpenSession,
+                  ),
+                ),
+                const SizedBox(width: AthenaSpacing.md),
+                Expanded(
+                  child: _OverviewColumn(
+                    title: '已完成',
+                    accent: colors.success,
+                    summaries: done,
+                    onOpenSession: onOpenSession,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OverviewColumn extends StatelessWidget {
+  const _OverviewColumn({
+    required this.title,
+    required this.accent,
+    required this.summaries,
+    required this.onOpenSession,
+  });
+
+  final String title;
+  final Color accent;
+  final List<SessionSummary> summaries;
+  final ValueChanged<String> onOpenSession;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.bgSidebar,
+        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        border: Border.all(
+          color: colors.borderSubtle,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            child: Row(
+              children: [
+                Container(
+                  width: AthenaSpacing.sm,
+                  height: AthenaSpacing.sm,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: AthenaSpacing.xs),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: AthenaTextStyles.bodyStrong.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${summaries.length}',
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: summaries.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(AthenaSpacing.md),
+                    child: Text(
+                      '暂无会话',
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(
+                      AthenaSpacing.md,
+                      AthenaSpacing.none,
+                      AthenaSpacing.md,
+                      AthenaSpacing.md,
+                    ),
+                    itemCount: summaries.length,
+                    itemBuilder: (context, index) {
+                      final summary = summaries[index];
+                      return Padding(
+                        key: ValueKey('overview-${summary.id}'),
+                        padding: const EdgeInsets.only(
+                          bottom: AthenaSpacing.sm,
+                        ),
+                        child: _OverviewCard(
+                          summary: summary,
+                          onTap: () => onOpenSession(summary.id),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OverviewCard extends StatelessWidget {
+  const _OverviewCard({required this.summary, required this.onTap});
+
+  final SessionSummary summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.lg);
+    return Material(
+      color: colors.bgSurface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(AthenaSpacing.md),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              color: colors.borderDefault,
+              width: AthenaSize.borderWidth,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                summary.title ?? '新会话',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AthenaTextStyles.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      summary.agentId,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    _formatClock(summary.updatedAt),
+                    style: AthenaTextStyles.caption.copyWith(
+                      color: colors.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              Text(
+                summary.worktree?.branch ?? summary.projectPath,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textTertiary,
+                ),
+              ),
+              if (summary.permissionCount > 0) ...[
+                const SizedBox(height: AthenaSpacing.xs),
+                Text(
+                  '等待授权 · ${summary.permissionCount}',
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.attention,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Sidebar extends StatelessWidget {
-  const _Sidebar({required this.controller, required this.onOpenPalette});
+  const _Sidebar({
+    required this.controller,
+    required this.onOpenPalette,
+    required this.onOpenOverview,
+  });
 
   final WorkbenchController controller;
   final VoidCallback onOpenPalette;
+  final VoidCallback onOpenOverview;
 
   @override
   Widget build(BuildContext context) {
@@ -597,6 +915,11 @@ class _Sidebar extends StatelessWidget {
                     },
                   ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: _ActionButton(label: '总览', onTap: onOpenOverview),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
             child: _ActionButton(label: '命令面板 ⌘K', onTap: onOpenPalette),
