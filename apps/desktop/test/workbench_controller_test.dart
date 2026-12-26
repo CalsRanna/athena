@@ -1204,6 +1204,17 @@ void main() {
     connection.handlers[HostMethods.remoteCreatePairing] = (_) =>
         offer.toJson();
     connection.handlers[HostMethods.remoteCancelPairing] = (_) => null;
+    connection.handlers[HostMethods.remoteConfigure] = (params) {
+      expect((params! as Map)['relayUrl'], 'http://relay.example:4570');
+      expect((params as Map)['relayToken'], 'secret');
+      return const RemoteStatus(
+        running: true,
+        url: 'http://relay.example:4570/client',
+        pairedConnections: 0,
+        pairing: null,
+        relayUrl: 'http://relay.example:4570/client',
+      ).toJson();
+    };
 
     final controller = createController();
     addTearDown(controller.dispose);
@@ -1215,6 +1226,11 @@ void main() {
     expect(status.pairing?.code, '123456');
     final created = await controller.createRemotePairing();
     expect(created.id, 'pair-1');
+    final configured = await controller.configureRemote(
+      relayUrl: 'http://relay.example:4570',
+      relayToken: 'secret',
+    );
+    expect(configured.relayUrl, 'http://relay.example:4570/client');
     await controller.cancelRemotePairing();
     expect(
       connection.requests.where(

@@ -43,6 +43,7 @@ class RemoteStatus {
     required this.url,
     required this.pairedConnections,
     required this.pairing,
+    this.relayUrl,
   });
 
   factory RemoteStatus.fromJson(JsonMap json) => RemoteStatus(
@@ -52,6 +53,7 @@ class RemoteStatus {
     pairing: json['pairing'] == null
         ? null
         : RemotePairingOffer.fromJson(jsonMap(json, 'pairing')),
+    relayUrl: jsonStringOrNull(json, 'relayUrl'),
   );
 
   final bool running;
@@ -59,10 +61,32 @@ class RemoteStatus {
   final int pairedConnections;
   final RemotePairingOffer? pairing;
 
+  /// 配置自建 relay 时为 relay 的 Web 客户端地址。
+  final String? relayUrl;
+
   JsonMap toJson() => {
     'running': running,
     ...withOptional({}, 'url', url),
     'pairedConnections': pairedConnections,
     ...withOptional({}, 'pairing', pairing?.toJson()),
+    ...withOptional({}, 'relayUrl', relayUrl),
+  };
+}
+
+/// `remote.configure` 参数：配置自建 relay；`relayUrl` 为空表示使用局域网直连。
+class RemoteConfigureParams {
+  const RemoteConfigureParams({this.relayUrl, this.relayToken});
+
+  factory RemoteConfigureParams.fromJson(JsonMap json) => RemoteConfigureParams(
+    relayUrl: jsonStringOrNull(json, 'relayUrl'),
+    relayToken: jsonStringOrNull(json, 'relayToken'),
+  );
+
+  final String? relayUrl;
+  final String? relayToken;
+
+  JsonMap toJson() => {
+    ...withOptional({}, 'relayUrl', relayUrl),
+    ...withOptional({}, 'relayToken', relayToken),
   };
 }

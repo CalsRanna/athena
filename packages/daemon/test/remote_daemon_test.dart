@@ -289,8 +289,6 @@ void main() {
       token: 'relay-token',
       remoteBindAddress: '127.0.0.1',
       remotePort: 0,
-      relayUrl: 'http://127.0.0.1:${relay.boundPort}',
-      relayToken: 'relay-secret',
       routineStorePath: '${temp.path}/routines.json',
       workflowStorePath: '${temp.path}/workflows.json',
       artifactStorePath: '${temp.path}/artifacts.json',
@@ -305,6 +303,18 @@ void main() {
     );
     addTearDown(localSocket.close);
     final local = _LocalClient(localSocket);
+    final configuredRaw = await local.request(
+      HostMethods.remoteConfigure,
+      RemoteConfigureParams(
+        relayUrl: 'http://127.0.0.1:${relay.boundPort}',
+        relayToken: 'relay-secret',
+      ).toJson(),
+    );
+    final configured = RemoteStatus.fromJson(
+      jsonValueMap(configuredRaw, r'$.remoteConfigure'),
+    );
+    expect(configured.running, isTrue);
+    expect(configured.relayUrl, startsWith('http://127.0.0.1:'));
     final offerRaw = await local.request(
       HostMethods.remoteCreatePairing,
       const {},

@@ -5032,6 +5032,8 @@ class _RemotePanel extends StatefulWidget {
 }
 
 class _RemotePanelState extends State<_RemotePanel> {
+  final TextEditingController _relayUrl = TextEditingController();
+  final TextEditingController _relayToken = TextEditingController();
   RemoteStatus? _status;
   bool _loading = true;
   bool _busy = false;
@@ -5044,6 +5046,13 @@ class _RemotePanelState extends State<_RemotePanel> {
     unawaited(_refresh());
   }
 
+  @override
+  void dispose() {
+    _relayUrl.dispose();
+    _relayToken.dispose();
+    super.dispose();
+  }
+
   Future<void> _refresh() async {
     setState(() {
       _loading = true;
@@ -5052,6 +5061,9 @@ class _RemotePanelState extends State<_RemotePanel> {
     try {
       final status = await widget.controller.remoteStatus();
       if (!mounted) return;
+      if (_relayUrl.text.isEmpty && status.relayUrl != null) {
+        _relayUrl.text = status.relayUrl!;
+      }
       setState(() {
         _status = status;
         _loading = false;
@@ -5102,6 +5114,24 @@ class _RemotePanelState extends State<_RemotePanel> {
     await _run(() async {
       await widget.controller.cancelRemotePairing();
       _message = '已取消配对';
+    });
+  }
+
+  Future<void> _applyRelay() async {
+    final url = _relayUrl.text.trim();
+    final token = _relayToken.text.trim();
+    _message = null;
+    await _run(() async {
+      final status = await widget.controller.configureRemote(
+        relayUrl: url.isEmpty ? null : url,
+        relayToken: token.isEmpty ? null : token,
+      );
+      if (url.isEmpty) {
+        _message = '已切换为局域网直连';
+      } else {
+        _message = '已应用中继设置';
+        if (status.relayUrl != null) _relayUrl.text = status.relayUrl!;
+      }
     });
   }
 
@@ -5174,6 +5204,12 @@ class _RemotePanelState extends State<_RemotePanel> {
                       if (status.url != null)
                         Text('地址：${status.url}', style: caption),
                       Text('已配对连接：${status.pairedConnections}', style: caption),
+                      Text(
+                        status.relayUrl == null
+                            ? '模式：局域网直连'
+                            : '模式：自建中继（${status.relayUrl}）',
+                        style: caption,
+                      ),
                     ],
                   ),
                 ),
@@ -5188,6 +5224,39 @@ class _RemotePanelState extends State<_RemotePanel> {
                       ),
                     ),
                   ),
+                Text(
+                  '中继设置',
+                  style: AthenaTextStyles.bodyStrong.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AthenaSpacing.xs),
+                Text('留空地址使用局域网直连；填写自建 relay 地址后配对流量经中继转发。', style: caption),
+                const SizedBox(height: AthenaSpacing.xs),
+                _panelTextField(
+                  context,
+                  key: const ValueKey('remote-relay-url'),
+                  controller: _relayUrl,
+                  hint: 'relay 地址（如 http://relay-host:4570）',
+                ),
+                const SizedBox(height: AthenaSpacing.xs),
+                _panelTextField(
+                  context,
+                  key: const ValueKey('remote-relay-token'),
+                  controller: _relayToken,
+                  hint: 'relay token（可选）',
+                ),
+                const SizedBox(height: AthenaSpacing.xs),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _ActionButton(
+                    key: const ValueKey('remote-apply-relay'),
+                    label: _busy ? '应用中…' : '应用中继设置',
+                    primary: true,
+                    onTap: () => unawaited(_applyRelay()),
+                  ),
+                ),
+                const SizedBox(height: AthenaSpacing.md),
                 if (pairing == null) ...[
                   Text(
                     '生成二维码后，用手机扫码打开远程审批页面；配对二维码 5 分钟内有效且只能使用一次。',

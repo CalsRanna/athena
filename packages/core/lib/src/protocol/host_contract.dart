@@ -105,6 +105,7 @@ abstract final class HostMethods {
   static const String remoteStatus = 'remote.status';
   static const String remoteCreatePairing = 'remote.createPairing';
   static const String remoteCancelPairing = 'remote.cancelPairing';
+  static const String remoteConfigure = 'remote.configure';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

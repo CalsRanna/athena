@@ -868,6 +868,22 @@ class WorkbenchController extends ChangeNotifier {
     );
   }
 
+  /// 配置自建 relay（传空地址切回局域网直连）。
+  Future<RemoteStatus> configureRemote({
+    String? relayUrl,
+    String? relayToken,
+  }) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.remoteConfigure,
+      RemoteConfigureParams(
+        relayUrl: relayUrl,
+        relayToken: relayToken,
+      ).toJson(),
+    );
+    return RemoteStatus.fromJson(jsonValueMap(result, r'$.remoteConfigure'));
+  }
+
   /// 读取远程访问状态。
   Future<RemoteStatus> remoteStatus() async {
     if (!isConnected) throw StateError('未连接 daemon');

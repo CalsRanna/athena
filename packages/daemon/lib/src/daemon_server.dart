@@ -125,8 +125,8 @@ class DaemonServer {
   final ExtensionRegistry _extensions;
   final String _remoteBindAddress;
   final int _remotePort;
-  final String? _relayUrl;
-  final String? _relayToken;
+  String? _relayUrl;
+  String? _relayToken;
   RemoteHost? _remote;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
@@ -295,7 +295,7 @@ class DaemonServer {
           ? null
           : RemoteRelayConfig.fromUrl(relayUrl, token: _relayToken ?? ''),
     );
-    await host.start();
+    if (host.relay == null) await host.start();
     _remote = host;
     return host;
   }
@@ -649,7 +649,10 @@ class DaemonServer {
         _remote?.cancelPairing();
         return null;
       case HostMethods.remoteStatus:
-        final host = _remote;
+        var host = _remote;
+        if (host == null && _relayUrl != null && _relayUrl!.isNotEmpty) {
+          host = await _ensureRemote();
+        }
         if (host == null || !host.running) {
           return const RemoteStatus(
             running: false,
@@ -663,6 +666,33 @@ class DaemonServer {
           url: host.baseUrl,
           pairedConnections: host.pairedConnections,
           pairing: host.currentPairing?.toOffer(),
+          relayUrl: host.relay?.clientBaseUrl,
+        ).toJson();
+      case HostMethods.remoteConfigure:
+        final parsed = RemoteConfigureParams.fromJson(params);
+        await _remote?.close();
+        _remote = null;
+        final relayUrl = parsed.relayUrl?.trim();
+        _relayUrl = relayUrl == null || relayUrl.isEmpty ? null : relayUrl;
+        final relayToken = parsed.relayToken?.trim();
+        _relayToken = relayToken == null || relayToken.isEmpty
+            ? null
+            : relayToken;
+        if (_relayUrl != null) {
+          final host = await _ensureRemote();
+          return RemoteStatus(
+            running: true,
+            url: host.baseUrl,
+            pairedConnections: host.pairedConnections,
+            pairing: host.currentPairing?.toOffer(),
+            relayUrl: host.relay?.clientBaseUrl,
+          ).toJson();
+        }
+        return const RemoteStatus(
+          running: false,
+          url: null,
+          pairedConnections: 0,
+          pairing: null,
         ).toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();

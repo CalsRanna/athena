@@ -65,6 +65,8 @@ class _RemoteConnection implements DaemonConnection {
   final _events = StreamController<HostEvent>.broadcast();
   final _closed = StreamController<void>.broadcast();
   RemotePairingOffer? pairing;
+  String? relayUrl;
+  String? relayToken;
 
   @override
   Stream<HostEvent> get events => _events.stream;
@@ -97,10 +99,27 @@ class _RemoteConnection implements DaemonConnection {
         return null;
       case HostMethods.remoteStatus:
         return RemoteStatus(
-          running: pairing != null,
-          url: pairing == null ? null : 'http://192.168.1.5:4580',
+          running: pairing != null || relayUrl != null,
+          url: relayUrl == null
+              ? (pairing == null ? null : 'http://192.168.1.5:4580')
+              : 'http://relay.example:4570/client',
           pairedConnections: pairing == null ? 0 : 1,
           pairing: pairing,
+          relayUrl: relayUrl == null
+              ? null
+              : 'http://relay.example:4570/client',
+        ).toJson();
+      case HostMethods.remoteConfigure:
+        relayUrl = (params! as Map)['relayUrl'] as String?;
+        relayToken = (params as Map)['relayToken'] as String?;
+        return RemoteStatus(
+          running: relayUrl != null,
+          url: relayUrl == null ? null : 'http://relay.example:4570/client',
+          pairedConnections: 0,
+          pairing: null,
+          relayUrl: relayUrl == null
+              ? null
+              : 'http://relay.example:4570/client',
         ).toJson();
       case HostMethods.remoteCreatePairing:
         pairing = const RemotePairingOffer(
@@ -150,6 +169,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('LAN 远程服务未启动'), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('remote-relay-url')));
+    await tester.enterText(
+      find.byKey(const ValueKey('remote-relay-url')),
+      'http://relay.example:4570',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('remote-relay-token')),
+      'secret',
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('remote-apply-relay')),
+    );
+    await tester.tap(find.byKey(const ValueKey('remote-apply-relay')));
+    await tester.pumpAndSettle();
+    expect(connection.relayUrl, 'http://relay.example:4570');
+    expect(connection.relayToken, 'secret');
+    expect(find.textContaining('模式：自建中继'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('remote-create-pairing')),
+    );
     await tester.tap(find.byKey(const ValueKey('remote-create-pairing')));
     await tester.pumpAndSettle();
     expect(find.text('用手机扫码连接'), findsOneWidget);
@@ -158,9 +198,17 @@ void main() {
     expect(find.textContaining('?pair=pair-1#key='), findsOneWidget);
     expect(connection.pairing, isNotNull);
 
-    await tester.ensureVisible(
+    await tester.scrollUntilVisible(
       find.byKey(const ValueKey('remote-cancel-pairing')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('remote-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('remote-cancel-pairing')));
     await tester.pumpAndSettle();
     expect(connection.pairing, isNull);

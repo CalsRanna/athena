@@ -33,5 +33,13 @@ void main() {
       pairing: null,
     );
     expect(RemoteStatus.fromJson(empty.toJson()).pairing, isNull);
+    final configure = RemoteConfigureParams.fromJson(
+      const RemoteConfigureParams(
+        relayUrl: 'http://relay:4570',
+        relayToken: 'secret',
+      ).toJson(),
+    );
+    expect(configure.relayUrl, 'http://relay:4570');
+    expect(configure.relayToken, 'secret');
   });
 }
