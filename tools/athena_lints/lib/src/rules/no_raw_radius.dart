@@ -45,7 +45,7 @@ class _NoRawRadiusVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     if (!_radiusTypes.contains(instantiatedTypeName(node))) return;
     if (node.argumentList.arguments.any(isNumericLiteral)) {
       rule.reportAtNode(node);

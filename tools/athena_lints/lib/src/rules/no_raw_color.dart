@@ -43,7 +43,7 @@ class _NoRawColorVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     if (instantiatedTypeName(node) == 'Color') {
       rule.reportAtNode(node);
     }
@@ -51,7 +51,7 @@ class _NoRawColorVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     if (node.prefix.name == 'Colors') {
       rule.reportAtNode(node);
     }
@@ -59,7 +59,7 @@ class _NoRawColorVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitPropertyAccess(PropertyAccess node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     final target = node.target;
     if (target is PrefixedIdentifier && target.identifier.name == 'Colors') {
       rule.reportAtNode(node);

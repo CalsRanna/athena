@@ -42,7 +42,7 @@ class _NoRawTextStyleVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     if (instantiatedTypeName(node) == 'TextStyle') {
       rule.reportAtNode(node);
     }

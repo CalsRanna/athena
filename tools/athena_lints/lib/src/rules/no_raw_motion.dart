@@ -41,7 +41,7 @@ class _NoRawMotionVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     final type = instantiatedTypeName(node);
     if (type == 'Duration' || type == 'Cubic') {
       rule.reportAtNode(node);
@@ -50,7 +50,7 @@ class _NoRawMotionVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (isTokenDefinitionFile(context)) return;
+    if (!isStyleRuleTarget(context)) return;
     if (node.prefix.name == 'Curves') {
       rule.reportAtNode(node);
     }

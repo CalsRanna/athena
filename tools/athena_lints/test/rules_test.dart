@@ -18,6 +18,12 @@ void main() {
   });
 }
 
+/// 样式规则只作用于 UI 包，测试文件放在 `packages/ui` 下。
+abstract class _UiRuleTest extends AnalysisRuleTest {
+  @override
+  String get testPackageRootPath => '$workspaceRootPath/packages/ui';
+}
+
 int _offsetOf(String source, String snippet) {
   final index = source.indexOf(snippet);
   if (index < 0) throw StateError('not found in source: $snippet');
@@ -25,7 +31,7 @@ int _offsetOf(String source, String snippet) {
 }
 
 @reflectiveTest
-class NoRawColorTest extends AnalysisRuleTest {
+class NoRawColorTest extends _UiRuleTest {
   @override
   void setUp() {
     newPackage('stub_ui').addFile('lib/stub_ui.dart', r'''
@@ -87,6 +93,17 @@ void f(Ctx context) {
     await assertNoDiagnostics(source);
   }
 
+  void test_nonUiPackageIsExempt() async {
+    final path = '$workspaceRootPath/packages/daemon/lib/sample.dart';
+    newFile(path, r'''
+class Color { const Color(int value); }
+void f() {
+  Color(0xFF000000);
+}
+''');
+    await assertNoDiagnosticsInFile(path);
+  }
+
   void test_tokenDefinitionFileIsExempt() async {
     final path = '$testPackageLibPath/src/tokens/sample.dart';
     newFile(path, r'''
@@ -100,7 +117,7 @@ void f() {
 }
 
 @reflectiveTest
-class NoRawSpacingTest extends AnalysisRuleTest {
+class NoRawSpacingTest extends _UiRuleTest {
   @override
   void setUp() {
     rule = NoRawSpacing();
@@ -155,7 +172,7 @@ void f() {
 }
 
 @reflectiveTest
-class NoRawRadiusTest extends AnalysisRuleTest {
+class NoRawRadiusTest extends _UiRuleTest {
   @override
   void setUp() {
     rule = NoRawRadius();
@@ -197,7 +214,7 @@ void f() {
 }
 
 @reflectiveTest
-class NoRawMotionTest extends AnalysisRuleTest {
+class NoRawMotionTest extends _UiRuleTest {
   @override
   void setUp() {
     rule = NoRawMotion();
@@ -241,7 +258,7 @@ void f() {
 }
 
 @reflectiveTest
-class NoRawTextStyleTest extends AnalysisRuleTest {
+class NoRawTextStyleTest extends _UiRuleTest {
   @override
   void setUp() {
     rule = NoRawTextStyle();
