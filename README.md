@@ -24,6 +24,7 @@ athena/
 │   ├── ui/               设计系统与通用组件
 │   └── native/           平台通道（浏览器 / 设备 / computer use）
 ├── tools/
+│   ├── athena_lints/     自定义 lint（UI 样式必须来自设计 token）
 │   └── fake_agent/       脚本化测试 Agent
 └── docs/
     ├── ROADMAP.md        里程碑
@@ -46,16 +47,32 @@ athena/
 ```bash
 flutter pub get
 
-# 桌面端
+# 方式一：直接运行桌面端（会自动拉起本地 daemon）
 cd apps/desktop && flutter run -d macos
 
-# daemon CLI
-dart run packages/daemon/bin/athena_daemon.dart --version
+# 方式二：手动启动 daemon，再运行桌面端
+dart run packages/daemon/bin/athena_daemon.dart serve
+cd apps/desktop && flutter run -d macos
 
-# 测试
-cd packages/core && dart test
-cd packages/ui && flutter test
-cd apps/desktop && flutter test
+# 只用 CLI 看假 Agent 的流式剧本
+dart run tools/fake_agent/bin/fake_agent.dart hello
+```
+
+daemon 默认监听 `127.0.0.1:4567`，启动后把地址与随机 token 写入
+`~/.athena/daemon.json`（可用 `ATHENA_HOME` 改目录）。桌面端读取该文件，经 WebSocket
+`ws://127.0.0.1:<port>/ws`（`Authorization: Bearer <token>`）连接，并通过 port-rpc 信封
+调用 `sessions.*` 方法。详见 [docs/protocol.md](docs/protocol.md)。
+
+测试：
+
+```bash
+(cd packages/core && dart test)          # 协议模型与编解码
+(cd packages/agent_host && dart test)    # 会话编排
+(cd packages/daemon && dart test)        # WebSocket 服务
+(cd tools/fake_agent && dart test)       # 假 Agent 剧本
+(cd tools/athena_lints && dart test)     # 自定义 lint 规则
+(cd packages/ui && flutter test)         # 设计 token 与组件
+(cd apps/desktop && flutter test)        # 桌面端（含真实 daemon 集成测试）
 ```
 
 ## 设计与样式约束
@@ -66,7 +83,13 @@ cd apps/desktop && flutter test
 
 ## 当前状态
 
-M0 阶段：workspace、包结构、占位界面、设计 token、自定义 lint 与 CI 已就绪，
-Kettu 协议定义的首批移植（port-rpc 信封、线程模型核心、会话快照与核心 Host 事件）
-已完成，见 [docs/protocol.md](docs/protocol.md)。功能尚未实现，路线见
-[docs/ROADMAP.md](docs/ROADMAP.md)。
+M0 完成，首个可运行版本：
+
+- 桌面端连接本地 daemon，左侧会话列表 + 右侧对话区，可新建会话、发送消息、停止回合；
+- daemon 经 WebSocket 提供 `sessions.list / create / open / snapshot / watch / unwatch /
+  prompt / cancel`，推送 `session.summary / session.patches / session.removed` 事件；
+- 假 Agent 按剧本流式产出思考、工具调用（echo）、回复文本与回合结束，桌面端按补丁实时渲染；
+- 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件）已移植到 `athena_core`，
+  见 [docs/protocol.md](docs/protocol.md)。
+
+功能仍以 M0 假 Agent 为准，真实 Agent 驱动与更多工作台能力见 [docs/ROADMAP.md](docs/ROADMAP.md)。

@@ -15,4 +15,4 @@
 | **M8 远程与多端** | daemon / SSH 部署、E2EE 配对、LAN / 自建 relay、Web 客户端、移动端 | 手机扫码连回桌面端审批 |
 | **M9 打磨发布** | 主题 / i18n、自动更新、macOS / Windows / Linux 打包签名、问题报告、测试补齐 | 三平台可安装运行 |
 
-当前：**M0 进行中**（骨架已搭建，第一批协议定义已移植到 `athena_core`，见 [protocol.md](protocol.md)）。
+当前：**M0 完成**（首个可运行版本：桌面端连上 daemon，跑通 fake-agent 流式会话；协议见 [protocol.md](protocol.md)）。

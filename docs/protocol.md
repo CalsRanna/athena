@@ -16,7 +16,21 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_entry.dart` | `src/shared/thread.ts` | `ThreadEntry` 核心 9 种 kind：user、agent、thought、tool、subagent、plan、notice、compaction、turn_end；`TurnUsage`、`PlanItem` |
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
+| `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
 | `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `HostMethods` 8 个会话方法；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+
+## 本地 daemon 传输
+
+- 地址：`ws://<host>:<port>/ws`（默认 `127.0.0.1:4567`），请求头 `Authorization: Bearer <token>`。
+- 发现文件：`~/.athena/daemon.json`（`ATHENA_HOME` 可覆盖目录），内容为
+  `DaemonEndpoint`（`host`、`port`、`token`、`pid`，模型在
+  `packages/core/lib/src/protocol/daemon_endpoint.dart`）。
+- 帧格式：WebSocket 文本帧承载 `ToPortMessage` / `FromPortMessage` 的 JSON；事件经
+  `PortEvent` 广播。
+- daemon 已实现的 Host 方法：`sessions.list`、`sessions.create`、`sessions.open`、
+  `sessions.snapshot`、`sessions.watch`、`sessions.unwatch`、`sessions.prompt`、
+  `sessions.cancel`；事件：`session.patches`、`session.summary`、`session.removed`。
+- 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## 暂未移植
 
@@ -47,4 +61,4 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 cd packages/core && dart test
 ```
 
-当前 38 个用例覆盖信封往返、错误消息提取、各类条目/补丁/快照往返与参数编解码。
+当前 39 个用例覆盖信封往返、错误消息提取、各类条目/补丁/快照往返、参数编解码与 `DaemonEndpoint`。
