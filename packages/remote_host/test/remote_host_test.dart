@@ -158,6 +158,23 @@ void main() {
     expect(html, contains('Athena 远程审批'));
     expect(html, contains('function hmac'));
     expect(html, contains('permissions.respond'));
+    expect(html, contains('manifest.webmanifest'));
+    expect(html, contains("serviceWorker.register('/sw.js')"));
+
+    Future<String> get(String path) async {
+      final res = await (await client.getUrl(
+        Uri.parse('http://127.0.0.1:${host.boundPort}$path'),
+      )).close();
+      expect(res.statusCode, 200);
+      return res.transform(utf8.decoder).join();
+    }
+
+    final manifest = await get('/manifest.webmanifest');
+    expect(manifest, contains('standalone'));
+    expect(manifest, contains('icon.svg'));
+    final sw = await get('/sw.js');
+    expect(sw, contains('athena-remote-v1'));
+    expect(await get('/icon.svg'), contains('<svg'));
   });
 
   test('performs encrypted handshake, requests and events', () async {

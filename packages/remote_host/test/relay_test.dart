@@ -141,6 +141,19 @@ void main() {
     final html = await page.transform(utf8.decoder).join();
     expect(html, contains('Athena 远程审批'));
     expect(html, contains('relayChannel'));
+    expect(html, contains('manifest.webmanifest'));
+    final manifest = await (await http.getUrl(
+      Uri.parse('http://127.0.0.1:${relay.boundPort}/manifest.webmanifest'),
+    )).close();
+    expect(manifest.statusCode, 200);
+    expect(
+      await manifest.transform(utf8.decoder).join(),
+      contains('standalone'),
+    );
+    final sw = await (await http.getUrl(
+      Uri.parse('http://127.0.0.1:${relay.boundPort}/sw.js'),
+    )).close();
+    expect(sw.statusCode, 200);
 
     final socket = await WebSocket.connect(
       'ws://127.0.0.1:${relay.boundPort}/relay?channel=$channel&role=client',

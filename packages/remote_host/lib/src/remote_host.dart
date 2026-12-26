@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:athena_core/athena_core.dart';
 
 import 'remote_cipher.dart';
+import 'web_app_assets.dart';
 import 'web_client_html.dart';
 
 /// 远程请求处理回调（由 daemon 提供白名单方法）。
@@ -251,13 +252,25 @@ class RemoteHost {
 
   Future<void> _handleHttp(HttpRequest request) async {
     try {
-      if (request.uri.path == '/' || request.uri.path == '/index.html') {
+      if (request.uri.path == '/' ||
+          request.uri.path == '/index.html' ||
+          request.uri.path == '/client') {
         request.response.headers.contentType = ContentType(
           'text',
           'html',
           charset: 'utf-8',
         );
         request.response.write(remoteWebClientHtml);
+        await request.response.close();
+        return;
+      }
+      final asset = remoteWebAssetForPath(request.uri.path);
+      if (asset != null) {
+        request.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          asset.contentType,
+        );
+        request.response.write(asset.body);
         await request.response.close();
         return;
       }

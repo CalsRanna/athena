@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'web_app_assets.dart';
 import 'web_client_html.dart';
 
 class _RelayChannel {
@@ -56,13 +57,25 @@ class RelayServer {
 
   Future<void> _handleHttp(HttpRequest request) async {
     try {
-      if (request.uri.path == '/client' || request.uri.path == '/') {
+      if (request.uri.path == '/client' ||
+          request.uri.path == '/' ||
+          request.uri.path == '/index.html') {
         request.response.headers.contentType = ContentType(
           'text',
           'html',
           charset: 'utf-8',
         );
         request.response.write(remoteWebClientHtml);
+        await request.response.close();
+        return;
+      }
+      final asset = remoteWebAssetForPath(request.uri.path);
+      if (asset != null) {
+        request.response.headers.set(
+          HttpHeaders.contentTypeHeader,
+          asset.contentType,
+        );
+        request.response.write(asset.body);
         await request.response.close();
         return;
       }

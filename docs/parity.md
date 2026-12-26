@@ -52,6 +52,6 @@
 
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
-| E2EE 配对、LAN / SSH / relay | `src/remote-host` | `remote_host` | 进行中 |
-| Web 客户端与移动端 | `src/renderer/web` | `remote_host` | 进行中 |
+| E2EE 配对、LAN / SSH / relay | `src/remote-host` | `remote_host` | 已对齐 |
+| Web 客户端与移动端 | `src/renderer/web` | `remote_host` | 已对齐 |
 | 打包、签名与自动更新 | `electron-builder.yml` | `apps/desktop` | 未开始 |

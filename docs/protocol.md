@@ -162,6 +162,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   宿主事件经 `publishEvent` 以 `{type:"event", event}` 加密广播。
 - Web 客户端页面：展示等待授权会话（调用 `sessions.open` 读取 `ToolEntry.permission`）与
   每个权限选项按钮，点击后调用 `permissions.respond`；同时列出全部会话状态。
+  页面带 PWA 资源：`GET /manifest.webmanifest`、`GET /sw.js`、`GET /icon.svg`（直连由
+  `RemoteHost` 提供，经 relay 时由 `RelayServer` 提供），可添加到手机主屏幕离线打开壳页面。
 - 桌面「远程」面板：显示服务状态、地址、已配对连接数，生成/取消二维码，用 `qr` 包渲染
   QR（`CustomPaint` 使用设计 token 绘制）。
 - 自建 relay：`packages/remote_host/lib/src/relay_server.dart` 与 `bin/athena_relay.dart`
@@ -190,8 +192,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   桌面「远程」面板的「SSH 远程主机」区可添加/删除目标、测试 SSH、打开/关闭隧道，
   「部署并连接」一键部署并开启隧道。
 - 桌面「远程」面板包含中继设置输入框与「应用中继设置」按钮，可运行时切换直连/中继。
-- 尚未实现：原生移动端 App（当前手机端为响应式 Web 页面）；远端代码自动上传/安装
-  （`ssh.deploy` 目前要求远端已有 Dart 与仓库代码）。
+- 移动端以响应式 Web + PWA 形式提供（未做原生 App）；`ssh.deploy` 目前要求远端已有
+  Dart 与仓库代码，不会自动上传代码或安装依赖。
 
 ### 内置工具与 MCP 服务器
 

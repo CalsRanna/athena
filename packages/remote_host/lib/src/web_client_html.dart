@@ -6,10 +6,17 @@ const String remoteWebClientHtml = r'''<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#0d1117"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Athena"/>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+<link rel="apple-touch-icon" href="/icon.svg"/>
 <title>Athena 远程审批</title>
 <style>
-body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:#0d1117;color:#e6edf3;}
+body{margin:0;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:#0d1117;color:#e6edf3;}
 h1{font-size:1.3em;margin:0 0 8px;}
 h2{font-size:1.05em;margin:18px 0 8px;}
 #status{font-size:.85em;color:#8b949e;margin-bottom:12px;word-break:break-all;}
@@ -333,6 +340,9 @@ document.addEventListener('click', function(ev) {
     .then(function() { return refresh(); })
     .catch(function(e) { setStatus('提交失败：' + e.message); target.disabled = false; });
 });
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(function() {});
+}
 connect();
 </script>
 </body>
