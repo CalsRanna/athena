@@ -54,6 +54,7 @@ class _ClaudeSession implements AgentSession {
   _ClaudeTurn? _activeTurn;
   bool _disposed = false;
   bool _cancelling = false;
+  final Map<String, Object?> _pendingPermissions = {};
 
   @override
   String? get agentSessionId => _sessionId;
@@ -75,7 +76,8 @@ class _ClaudeSession implements AgentSession {
       'stream-json',
       '--verbose',
       '--include-partial-messages',
-      '--dangerously-skip-permissions',
+      '--permission-prompt-tool',
+      'stdio',
       if (_sessionId != null) ...['--resume', _sessionId!],
     ];
     final process = await Process.start(
@@ -198,14 +200,106 @@ class _ClaudeSession implements AgentSession {
         _finishTurn(turn, StopReason.endTurn);
       case 'control_request':
         final requestId = record['request_id'];
-        _write({
-          'type': 'control_response',
+        final request = record['request'];
+        if (request is Map &&
+            request['subtype'] == 'can_use_tool' &&
+            requestId is String) {
+          _requestPermission(requestId, request.cast<String, Object?>());
+        } else {
+          _write({
+            'type': 'control_response',
+            'response': {
+              'subtype': 'error',
+              'request_id': requestId,
+              'error': 'Unsupported control request',
+            },
+          });
+        }
+    }
+  }
+
+  void _requestPermission(String requestId, Map<String, Object?> request) {
+    final turn = _activeTurn;
+    if (turn == null || turn.closed) {
+      _denyPermission(requestId, null, '当前没有进行中的回合');
+      return;
+    }
+    final toolName = request['tool_name'] is String
+        ? request['tool_name'] as String
+        : 'tool';
+    final displayName = request['display_name'];
+    final title = displayName is String && displayName.isNotEmpty
+        ? displayName
+        : toolName;
+    final input = request['input'];
+    final toolUseId = request['tool_use_id'] is String
+        ? request['tool_use_id'] as String
+        : '';
+    final description = request['description'] is String
+        ? request['description'] as String
+        : null;
+    _pendingPermissions[requestId] = input;
+    _emit(
+      turn,
+      DriverPermissionRequested(
+        requestId: requestId,
+        toolId: toolUseId,
+        title: title,
+        toolKind: guessToolKind(toolName),
+        rawInput: input == null ? null : jsonEncode(input),
+        reason: description,
+        options: const [
+          PermissionOption(
+            id: 'allow',
+            name: '允许一次',
+            kind: PermissionKind.allowOnce,
+          ),
+          PermissionOption(
+            id: 'deny',
+            name: '拒绝',
+            kind: PermissionKind.rejectOnce,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _denyPermission(String requestId, String? note, String fallback) {
+    _pendingPermissions.remove(requestId);
+    _write({
+      'type': 'control_response',
+      'response': {
+        'subtype': 'success',
+        'request_id': requestId,
+        'response': {
+          'behavior': 'deny',
+          'message': note != null && note.trim().isNotEmpty ? note : fallback,
+        },
+      },
+    });
+  }
+
+  @override
+  Future<void> respondPermission(
+    String requestId,
+    PermissionAnswer answer,
+  ) async {
+    if (!_pendingPermissions.containsKey(requestId)) return;
+    final input = _pendingPermissions.remove(requestId);
+    if (answer.optionId == 'allow') {
+      _write({
+        'type': 'control_response',
+        'response': {
+          'subtype': 'success',
+          'request_id': requestId,
           'response': {
-            'subtype': 'error',
-            'request_id': requestId,
-            'error': 'Unsupported control request',
+            'behavior': 'allow',
+            'updatedInput': input ?? const <String, Object?>{},
           },
-        });
+        },
+      });
+    } else {
+      _denyPermission(requestId, answer.note, '用户拒绝了该操作');
     }
   }
 
@@ -240,6 +334,7 @@ class _ClaudeSession implements AgentSession {
     if (turn.closed) return;
     turn.closed = true;
     if (identical(_activeTurn, turn)) _activeTurn = null;
+    _pendingPermissions.clear();
     turn.controller.add(DriverTurnEnded(stopReason: stopReason));
     unawaited(turn.controller.close());
   }
@@ -294,6 +389,7 @@ class _ClaudeSession implements AgentSession {
   void _handleExit(Process process, int code) {
     if (!identical(_process, process)) return;
     _process = null;
+    _pendingPermissions.clear();
     final turn = _activeTurn;
     if (_cancelling) {
       _cancelling = false;
@@ -312,15 +408,10 @@ class _ClaudeSession implements AgentSession {
   }
 
   @override
-  Future<void> respondPermission(
-    String requestId,
-    PermissionAnswer answer,
-  ) async {}
-
-  @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _pendingPermissions.clear();
     final turn = _activeTurn;
     if (turn != null && !turn.closed) {
       turn.closed = true;

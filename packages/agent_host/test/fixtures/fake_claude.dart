@@ -10,6 +10,7 @@ Future<void> main(List<String> args) async {
   if (resumeIndex >= 0 && resumeIndex + 1 < args.length) {
     sessionId = args[resumeIndex + 1];
   }
+  final controlWaiters = <String, Completer<Map<String, Object?>>>{};
 
   void send(Map<String, Object?> record) {
     stdout.writeln(jsonEncode({...record, 'session_id': sessionId}));
@@ -24,10 +25,29 @@ Future<void> main(List<String> args) async {
   await for (final line in lines) {
     if (line.trim().isEmpty) continue;
     final message = (jsonDecode(line) as Map).cast<String, Object?>();
-    if (message['type'] != 'user') continue;
-    final inner = message['message'];
-    final prompt = _extractText(inner);
-    unawaited(_runTurn(prompt, send));
+    final type = message['type'];
+    if (type == 'control_response') {
+      final response = message['response'];
+      if (response is Map) {
+        final data = response.cast<String, Object?>();
+        final requestId = data['request_id'];
+        if (requestId is String) {
+          final waiter = controlWaiters.remove(requestId);
+          final inner = data['response'];
+          if (waiter != null && !waiter.isCompleted) {
+            waiter.complete(
+              inner is Map
+                  ? inner.cast<String, Object?>()
+                  : <String, Object?>{},
+            );
+          }
+        }
+      }
+      continue;
+    }
+    if (type != 'user') continue;
+    final prompt = _extractText(message['message']);
+    unawaited(_runTurn(prompt, send, controlWaiters));
   }
 }
 
@@ -48,7 +68,9 @@ String _extractText(Object? message) {
 Future<void> _runTurn(
   String prompt,
   void Function(Map<String, Object?>) send,
+  Map<String, Completer<Map<String, Object?>>> controlWaiters,
 ) async {
+  final approve = prompt.contains('approve');
   final slow = prompt.contains('slow');
   Future<void> pause() =>
       Future<void>.delayed(Duration(milliseconds: slow ? 120 : 5));
@@ -71,50 +93,90 @@ Future<void> _runTurn(
     },
   });
   await pause();
+
+  final input = approve
+      ? <String, Object?>{'command': 'rm -rf /tmp/x'}
+      : <String, Object?>{'command': 'echo hi'};
   send({
     'type': 'assistant',
     'message': {
       'role': 'assistant',
       'content': [
-        {
-          'type': 'tool_use',
-          'id': 'toolu_1',
-          'name': 'Bash',
-          'input': {'command': 'echo hi'},
-        },
+        {'type': 'tool_use', 'id': 'toolu_1', 'name': 'Bash', 'input': input},
       ],
     },
   });
+
+  String? behavior;
+  if (approve) {
+    final waiter = Completer<Map<String, Object?>>();
+    controlWaiters['ctrl-1'] = waiter;
+    send({
+      'type': 'control_request',
+      'request_id': 'ctrl-1',
+      'request': {
+        'subtype': 'can_use_tool',
+        'tool_name': 'Bash',
+        'display_name': 'Bash',
+        'input': input,
+        'description': '执行命令',
+        'tool_use_id': 'toolu_1',
+      },
+    });
+    final answer = await waiter.future.timeout(const Duration(seconds: 5));
+    behavior = answer['behavior'] as String?;
+  }
   await pause();
-  send({
-    'type': 'user',
-    'message': {
-      'role': 'user',
-      'content': [
-        {
-          'type': 'tool_result',
-          'tool_use_id': 'toolu_1',
-          'content': [
-            {'type': 'text', 'text': 'hi\n'},
-          ],
-          'is_error': false,
-        },
-      ],
-    },
-  });
+
+  if (behavior == 'deny') {
+    send({
+      'type': 'user',
+      'message': {
+        'role': 'user',
+        'content': [
+          {
+            'type': 'tool_result',
+            'tool_use_id': 'toolu_1',
+            'content': [
+              {'type': 'text', 'text': 'denied'},
+            ],
+            'is_error': true,
+          },
+        ],
+      },
+    });
+  } else {
+    send({
+      'type': 'user',
+      'message': {
+        'role': 'user',
+        'content': [
+          {
+            'type': 'tool_result',
+            'tool_use_id': 'toolu_1',
+            'content': [
+              {'type': 'text', 'text': 'hi\n'},
+            ],
+            'is_error': false,
+          },
+        ],
+      },
+    });
+  }
   await pause();
+  final suffix = behavior == null ? '' : '（行为=$behavior）';
   send({
     'type': 'stream_event',
     'event': {
       'type': 'content_block_delta',
       'index': 2,
-      'delta': {'type': 'text_delta', 'text': 'Claude 回复：$prompt'},
+      'delta': {'type': 'text_delta', 'text': 'Claude 回复：$prompt$suffix'},
     },
   });
   send({
     'type': 'result',
     'subtype': 'success',
     'is_error': false,
-    'result': 'Claude 回复：$prompt',
+    'result': 'Claude 回复：$prompt$suffix',
   });
 }

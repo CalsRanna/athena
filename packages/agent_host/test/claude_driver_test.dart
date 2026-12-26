@@ -164,4 +164,48 @@ void main() {
     expect(agent.markdown, contains('Claude 回复：hello claude'));
     expect(snapshot.session.acpSessionId, 'claude-session-1');
   });
+
+  test('permission requests wait for the user answer', () async {
+    final directory = await _tempDir();
+    final session = await _claudeDriver().start(cwd: directory.path);
+    addTearDown(session.dispose);
+
+    final events = await session
+        .runTurn(
+          const AgentTurnInput(
+            text: 'approve please',
+            content: [TextUserContent(text: 'approve please')],
+          ),
+        )
+        .map((event) {
+          if (event is DriverPermissionRequested) {
+            expect(event.title, 'Bash');
+            expect(event.toolId, 'toolu_1');
+            expect(event.rawInput, contains('rm -rf'));
+            expect(event.options.map((option) => option.kind), [
+              PermissionKind.allowOnce,
+              PermissionKind.rejectOnce,
+            ]);
+            unawaited(
+              session.respondPermission(
+                event.requestId,
+                const PermissionAnswer(optionId: 'allow'),
+              ),
+            );
+          }
+          return event;
+        })
+        .toList()
+        .timeout(const Duration(seconds: 5));
+
+    expect(events.whereType<DriverPermissionRequested>(), hasLength(1));
+    final tool = events.whereType<DriverToolUpdated>().single;
+    expect(tool.status, ToolStatus.completed);
+    final text = events
+        .whereType<DriverTextDelta>()
+        .map((event) => event.text)
+        .join();
+    expect(text, contains('（行为=allow）'));
+    expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
+  });
 }
