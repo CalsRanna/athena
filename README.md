@@ -83,13 +83,20 @@ daemon 默认监听 `127.0.0.1:4567`，启动后把地址与随机 token 写入
 
 ## 当前状态
 
-M0 完成，首个可运行版本：
+M0 完成；M1 进行中，已接入真实 Agent 驱动：
 
-- 桌面端连接本地 daemon，左侧会话列表 + 右侧对话区，可新建会话、发送消息、停止回合；
-- daemon 经 WebSocket 提供 `sessions.list / create / open / snapshot / watch / unwatch /
-  prompt / cancel`，推送 `session.summary / session.patches / session.removed` 事件；
-- 假 Agent 按剧本流式产出思考、工具调用（echo）、回复文本与回合结束，桌面端按补丁实时渲染；
-- 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件）已移植到 `athena_core`，
-  见 [docs/protocol.md](docs/protocol.md)。
+- 桌面端连接本地 daemon，左侧会话列表 + 右侧对话区，可新建会话、选择 Agent、发送消息、停止回合；
+- daemon 经 WebSocket 提供 `agents.list` 与 `sessions.list / create / open / snapshot / watch /
+  unwatch / prompt / cancel`，推送 `session.summary / session.patches / session.removed` 事件；
+- 可选 Agent（侧栏「新会话 Agent」切换，`agents.list` 检测本机是否安装）：
+  - **Claude Code**（`claude`，双向 stream-json）
+  - **Codex**（`codex app-server`，JSON-RPC）
+  - **Pi**（`pi --mode rpc`，JSONL RPC）
+  - **Antigravity**（`agy acp`）与 **OpenCode**（`opencode acp`），通用 ACP 驱动
+  - **Fake Agent**（内置，脚本化流式事件，用于开发与测试）
+- 真实 Agent 的流式文本/思考/工具调用/计划都映射为线程条目与补丁实时渲染；取消回合会中断对应进程；
+- 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
+  驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
-功能仍以 M0 假 Agent 为准，真实 Agent 驱动与更多工作台能力见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M1 后续仍待完成：Markdown/代码高亮渲染、审批卡片与结构化提问、diff 审查、项目/工作区选择等，
+见 [docs/ROADMAP.md](docs/ROADMAP.md)。

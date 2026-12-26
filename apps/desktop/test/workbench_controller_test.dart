@@ -119,6 +119,21 @@ void main() {
 
   setUp(() {
     connection = _FakeConnection();
+    connection.handlers[HostMethods.agentsList] = (_) => [
+      const AgentInfo(id: 'fake', name: 'Fake Agent', available: true).toJson(),
+      const AgentInfo(
+        id: 'claude-code',
+        name: 'Claude Code',
+        available: true,
+        executable: 'claude',
+      ).toJson(),
+      const AgentInfo(
+        id: 'codex',
+        name: 'Codex',
+        available: false,
+        executable: 'codex',
+      ).toJson(),
+    ];
   });
 
   tearDown(() => connection.dispose());
@@ -328,5 +343,44 @@ void main() {
     await controller.start();
     await controller.cancelTurn();
     expect(connection.requests.last.$1, HostMethods.sessionsCancel);
+  });
+
+  test('selects the preferred available agent for new sessions', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.sessionsCreate] = (_) =>
+        _summary(id: 's1').toJson();
+    connection.handlers[HostMethods.sessionsOpen] = (_) => _snapshot().toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect(controller.selectedAgentId, 'claude-code');
+    expect(controller.agents, hasLength(3));
+
+    controller.selectAgent('fake');
+    await controller.createSession();
+    final createRequest = connection.requests.firstWhere(
+      (request) => request.$1 == HostMethods.sessionsCreate,
+    );
+    expect((createRequest.$2! as Map)['agentId'], 'fake');
+  });
+
+  test('falls back to fake when no installed agent is preferred', () async {
+    connection.handlers[HostMethods.agentsList] = (_) => [
+      const AgentInfo(
+        id: 'claude-code',
+        name: 'Claude Code',
+        available: false,
+      ).toJson(),
+      const AgentInfo(id: 'fake', name: 'Fake Agent', available: true).toJson(),
+    ];
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(controller.selectedAgentId, 'fake');
   });
 }

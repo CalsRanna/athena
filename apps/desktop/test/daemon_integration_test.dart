@@ -81,6 +81,12 @@ void main() {
       await controller.start();
       expect(controller.connectionState, WorkbenchConnectionState.connected);
       expect(controller.sessions, isEmpty);
+      expect(
+        controller.agents.any((agent) => agent.id == 'fake' && agent.available),
+        isTrue,
+      );
+      // 集成测试使用内置假 Agent，避免依赖本机真实 CLI 与网络。
+      controller.selectAgent('fake');
 
       await controller.createSession();
       expect(controller.snapshot, isNotNull);

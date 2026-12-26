@@ -28,6 +28,8 @@ class WorkbenchController extends ChangeNotifier {
       WorkbenchConnectionState.connecting;
   String? connectionError;
   String? actionError;
+  List<AgentInfo> agents = const [];
+  String selectedAgentId = '';
   List<SessionSummary> sessions = const [];
   String? selectedSessionId;
   SessionSnapshot? snapshot;
@@ -37,6 +39,9 @@ class WorkbenchController extends ChangeNotifier {
   bool get isConnected => connectionState == WorkbenchConnectionState.connected;
 
   bool get isTurnRunning => snapshot?.session.status == SessionStatus.running;
+
+  String get _sessionAgentId =>
+      selectedAgentId.isEmpty ? 'fake' : selectedAgentId;
 
   Future<void> start() async {
     await _eventSubscription?.cancel();
@@ -62,6 +67,7 @@ class WorkbenchController extends ChangeNotifier {
     connectionState = WorkbenchConnectionState.connected;
     notifyListeners();
 
+    await _refreshAgents();
     await _refreshSessions();
     final selected = selectedSessionId;
     if (selected != null && sessions.any((item) => item.id == selected)) {
@@ -78,6 +84,39 @@ class WorkbenchController extends ChangeNotifier {
   }
 
   Future<void> retry() => start();
+
+  Future<void> _refreshAgents() async {
+    try {
+      final result = await _connection.request(
+        HostMethods.agentsList,
+        const <String, Object?>{},
+      );
+      agents = decodeAgentInfos(result);
+      final availableIds = [
+        for (final agent in agents)
+          if (agent.available) agent.id,
+      ];
+      if (selectedAgentId.isEmpty || !availableIds.contains(selectedAgentId)) {
+        if (availableIds.contains('claude-code')) {
+          selectedAgentId = 'claude-code';
+        } else if (availableIds.contains('fake') || availableIds.isEmpty) {
+          selectedAgentId = 'fake';
+        } else {
+          selectedAgentId = availableIds.first;
+        }
+      }
+      notifyListeners();
+    } on Object {
+      // 旧版 daemon 可能没有 agents.list：保留内置 fake。
+    }
+  }
+
+  /// 选择新会话使用的 Agent。
+  void selectAgent(String agentId) {
+    if (agentId == selectedAgentId) return;
+    selectedAgentId = agentId;
+    notifyListeners();
+  }
 
   Future<void> _refreshSessions() async {
     try {
@@ -99,7 +138,10 @@ class WorkbenchController extends ChangeNotifier {
     try {
       final result = await _connection.request(
         HostMethods.sessionsCreate,
-        const SessionsCreateParams(agentId: 'fake', projectPath: null).toJson(),
+        SessionsCreateParams(
+          agentId: _sessionAgentId,
+          projectPath: null,
+        ).toJson(),
       );
       final summary = SessionSummary.fromJson(
         jsonValueMap(result, r'$.create'),
@@ -157,7 +199,7 @@ class WorkbenchController extends ChangeNotifier {
         final result = await _connection.request(
           HostMethods.sessionsCreate,
           SessionsCreateParams(
-            agentId: 'fake',
+            agentId: _sessionAgentId,
             projectPath: null,
             prompt: [TextUserContent(text: trimmed)],
           ).toJson(),

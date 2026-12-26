@@ -143,6 +143,10 @@ class _Sidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final availableAgents = [
+      for (final agent in controller.agents)
+        if (agent.available) agent,
+    ];
     return Container(
       width: AthenaSize.sidebarWidth,
       decoration: BoxDecoration(
@@ -177,6 +181,37 @@ class _Sidebar extends StatelessWidget {
               onTap: () => unawaited(controller.createSession()),
             ),
           ),
+          if (availableAgents.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AthenaSpacing.md,
+                AthenaSpacing.md,
+                AthenaSpacing.md,
+                AthenaSpacing.xs,
+              ),
+              child: Text(
+                '新会话 Agent',
+                style: AthenaTextStyles.caption.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+              child: Wrap(
+                spacing: AthenaSpacing.xs,
+                runSpacing: AthenaSpacing.xs,
+                children: [
+                  for (final agent in availableAgents)
+                    _AgentChip(
+                      label: agent.name,
+                      selected: agent.id == controller.selectedAgentId,
+                      onTap: () => controller.selectAgent(agent.id),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: AthenaSpacing.md),
           Expanded(
             child: controller.sessions.isEmpty
@@ -320,7 +355,7 @@ class _MainPane extends StatelessWidget {
                   ),
                 ),
               ),
-              if (snapshot != null)
+              if (snapshot != null) ...[
                 Text(
                   sessionStatusLabel(snapshot.session.status),
                   style: AthenaTextStyles.caption.copyWith(
@@ -330,33 +365,21 @@ class _MainPane extends StatelessWidget {
                     ),
                   ),
                 ),
+                const SizedBox(width: AthenaSpacing.sm),
+                Text(
+                  snapshot.session.agentId,
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         if (controller.actionError != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AthenaSpacing.xl,
-              AthenaSpacing.md,
-              AthenaSpacing.xl,
-              AthenaSpacing.none,
-            ),
-            child: Container(
-              padding: const EdgeInsets.all(AthenaSpacing.md),
-              decoration: BoxDecoration(
-                color: colors.bgSurface,
-                borderRadius: BorderRadius.circular(AthenaRadius.lg),
-                border: Border.all(
-                  color: colors.danger,
-                  width: AthenaSize.borderWidth,
-                ),
-              ),
-              child: Text(
-                controller.actionError!,
-                style: AthenaTextStyles.caption.copyWith(color: colors.danger),
-              ),
-            ),
-          ),
+          _ErrorBanner(text: controller.actionError!),
+        if (snapshot != null && snapshot.session.error != null)
+          _ErrorBanner(text: 'Agent 启动失败：${snapshot.session.error!.message}'),
         Expanded(
           child: snapshot == null
               ? const _EmptyConversation()
@@ -808,6 +831,87 @@ class _TurnEndLine extends StatelessWidget {
       child: Text(
         '$label · $seconds s',
         style: AthenaTextStyles.caption.copyWith(color: colors.textTertiary),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AthenaSpacing.xl,
+        AthenaSpacing.md,
+        AthenaSpacing.xl,
+        AthenaSpacing.none,
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(AthenaSpacing.md),
+        decoration: BoxDecoration(
+          color: colors.bgSurface,
+          borderRadius: BorderRadius.circular(AthenaRadius.lg),
+          border: Border.all(
+            color: colors.danger,
+            width: AthenaSize.borderWidth,
+          ),
+        ),
+        child: Text(
+          text,
+          style: AthenaTextStyles.caption.copyWith(color: colors.danger),
+        ),
+      ),
+    );
+  }
+}
+
+class _AgentChip extends StatelessWidget {
+  const _AgentChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.pill);
+    return Material(
+      color: selected ? colors.accent : colors.bgSurface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AthenaSpacing.sm,
+            vertical: AthenaSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: selected
+                ? null
+                : Border.all(
+                    color: colors.borderDefault,
+                    width: AthenaSize.borderWidth,
+                  ),
+          ),
+          child: Text(
+            label,
+            style: AthenaTextStyles.caption.copyWith(
+              color: selected ? colors.onFill : colors.textPrimary,
+            ),
+          ),
+        ),
       ),
     );
   }

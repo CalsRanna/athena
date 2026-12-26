@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `HostMethods` 8 个会话方法；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 9 个方法（`agents.list` 与 8 个会话方法）；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -27,10 +27,30 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `packages/core/lib/src/protocol/daemon_endpoint.dart`）。
 - 帧格式：WebSocket 文本帧承载 `ToPortMessage` / `FromPortMessage` 的 JSON；事件经
   `PortEvent` 广播。
-- daemon 已实现的 Host 方法：`sessions.list`、`sessions.create`、`sessions.open`、
+- daemon 已实现的 Host 方法：`agents.list`（返回 `AgentInfo[]`，含 PATH 可执行文件检测）、
+  `sessions.list`、`sessions.create`、`sessions.open`、
   `sessions.snapshot`、`sessions.watch`、`sessions.unwatch`、`sessions.prompt`、
   `sessions.cancel`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
+
+## Agent 驱动
+
+驱动位于 `packages/agent_host/lib/src/driver/`，每个会话绑定一个 `AgentDriver`，
+驱动输出统一的 `DriverEvent`（文本/思考增量、工具开始与更新、计划、错误、回合结束），
+由 agent host 映射为线程条目与补丁。
+
+| Agent | agentId | CLI | 协议与要点 |
+|---|---|---|---|
+| Fake Agent | `fake` | 内置 | 脚本化事件（`tools/fake_agent`） |
+| Claude Code | `claude-code` | `claude` | 双向 stream-json：`-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --dangerously-skip-permissions`；取消时结束进程，下回合用 `--resume <sessionId>` 续接 |
+| Codex | `codex` | `codex app-server` | JSON-RPC NDJSON：`initialize → thread/start（ephemeral, approvalPolicy=never, sandbox=workspace-write）→ turn/start`；取消发 `turn/interrupt` |
+| Pi | `pi` | `pi --mode rpc` | NDJSON RPC：`get_state` / `prompt` / `abort`；监听 `message_update`、`tool_execution_start/end`，`agent_settled` 结束回合（支持 1.11） |
+| Antigravity | `antigravity` | `agy acp` | ACP stdio NDJSON：`initialize → session/new → session/prompt`；`session/update` 驱动条目，`session/request_permission` 自动选择允许选项，取消发 `session/cancel` |
+| OpenCode | `opencode` | `opencode acp` | 同 ACP 驱动 |
+
+可用性通过 PATH 检查可执行文件（`agents.list` 的 `available`）；`fake` 始终可用。
+权限请求当前按默认「全权限」自动放行（Claude `--dangerously-skip-permissions`、Codex
+`approvalPolicy=never` + `workspace-write`、ACP 自动选 `allow_once/allow_always`）。
 
 ## 暂未移植
 

@@ -25,6 +25,15 @@ class _EmptyConnection implements DaemonConnection {
 
   @override
   Future<Object?> request(String method, Object? params) async {
+    if (method == HostMethods.agentsList) {
+      return [
+        const AgentInfo(
+          id: 'fake',
+          name: 'Fake Agent',
+          available: true,
+        ).toJson(),
+      ];
+    }
     if (method == HostMethods.sessionsList) return <Object?>[];
     throw StateError('Unhandled method: $method');
   }
@@ -59,6 +68,7 @@ void main() {
     expect(find.text('还没有会话'), findsWidgets);
     expect(find.text('发送'), findsOneWidget);
     expect(find.text('新建会话'), findsOneWidget);
+    expect(find.text('Fake Agent'), findsOneWidget);
   });
 
   testWidgets('workbench shows connection errors with retry', (tester) async {

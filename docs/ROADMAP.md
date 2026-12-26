@@ -15,4 +15,4 @@
 | **M8 远程与多端** | daemon / SSH 部署、E2EE 配对、LAN / 自建 relay、Web 客户端、移动端 | 手机扫码连回桌面端审批 |
 | **M9 打磨发布** | 主题 / i18n、自动更新、macOS / Windows / Linux 打包签名、问题报告、测试补齐 | 三平台可安装运行 |
 
-当前：**M0 完成**（首个可运行版本：桌面端连上 daemon，跑通 fake-agent 流式会话；协议见 [protocol.md](protocol.md)）。
+当前：**M1 进行中**。M0 完成（桌面端连上 daemon 跑通 fake-agent 流式会话）；M1 已接入真实 Agent 驱动：Claude Code、Codex、Pi、Antigravity（ACP）、OpenCode（ACP），可在侧栏选择 Agent；驱动协议见 [protocol.md](protocol.md)。剩余：Markdown/代码高亮、审批与提问卡片、diff 审查、工作区/项目选择。
