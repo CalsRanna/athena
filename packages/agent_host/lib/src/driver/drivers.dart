@@ -1,4 +1,5 @@
 import 'claude_driver.dart';
+import 'codex_driver.dart';
 import 'driver.dart';
 import 'fake_driver.dart';
 import 'pi_driver.dart';
@@ -7,5 +8,6 @@ import 'pi_driver.dart';
 List<AgentDriver> defaultDrivers() => const [
   FakeAgentDriver(),
   ClaudeDriver(),
+  CodexDriver(),
   PiDriver(),
 ];
