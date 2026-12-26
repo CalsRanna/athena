@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Claude Code、Codex、OpenCode、Pi 等 Agent 适配 | `src/agent-host` | `agent_host` | 已对齐 |
 | 会话生命周期、恢复、历史 | `src/agent-host` | `agent_host` | 进行中 |
-| Fork、插话、交接、子 Agent | `src/agent-host` | `agent_host` | 进行中 |
+| Fork、插话、交接、子 Agent | `src/agent-host` | `agent_host` | 已对齐 |
 | 审批与结构化提问 | `src/agent-host` | `agent_host`、`ui` | 已对齐 |
 
 ## 工作台与界面

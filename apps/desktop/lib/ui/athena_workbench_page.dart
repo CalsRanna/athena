@@ -89,6 +89,14 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
           label: '分叉当前会话',
           onRun: () => unawaited(controller.forkSession()),
         ),
+      if (controller.selectedSessionId != null)
+        for (final agent in controller.agents)
+          if (agent.available &&
+              agent.id != controller.snapshot?.session.agentId)
+            _PaletteAction(
+              label: '交接给 ${agent.name}',
+              onRun: () => unawaited(controller.handoffSession(agent.id)),
+            ),
       _PaletteAction(
         label: _showOverview ? '返回工作台' : '打开总览',
         onRun: _toggleOverview,

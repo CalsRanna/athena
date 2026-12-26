@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 10 个方法（`agents.list` 与 `sessions.*`）；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 11 个方法（`agents.list` 与 `sessions.*`）；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -28,7 +28,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - 帧格式：WebSocket 文本帧承载 `ToPortMessage` / `FromPortMessage` 的 JSON；事件经
   `PortEvent` 广播。
 - daemon 已实现的 Host 方法：`agents.list`（返回 `AgentInfo[]`，含 PATH 可执行文件检测）、
-  `sessions.list`、`sessions.create`、`sessions.fork`、`sessions.open`、
+  `sessions.list`、`sessions.create`、`sessions.fork`、`sessions.handoff`、`sessions.open`、
   `sessions.snapshot`、`sessions.watch`、`sessions.unwatch`、`sessions.prompt`、
   `sessions.cancel`、`permissions.respond`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
@@ -78,6 +78,11 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - `sessions.fork`（`SessionsForkParams`：`sessionId`、可选 `title`、`prompt`）从已有会话
   复制线程记录并启动一个绑定新驱动会话的分叉会话，`parentId` 指向原会话；
   原会话不受影响。
+- `sessions.handoff`（`SessionsHandoffParams`：`sessionId`、`agentId`、可选 `prompt`）
+  把会话交接给另一个 Agent：新会话使用目标 Agent 并复制线程记录，`parentId` 指向原会话；
+  目标 Agent 与原会话相同会返回 `invalidParams`。
+- 当前 Fork / 交接只复制线程记录并启动新的驱动会话，尚不会把原 Agent 的内部上下文
+  迁移给真实 CLI（后续在驱动层补续接/摘要）。
 - `sessions.create` 带 `parentId` 时，父会话线程追加一条 `SubagentEntry` 指向子会话，
   客户端可点击打开；Fork 只记录 `parentId`，不会添加子会话条目。
 

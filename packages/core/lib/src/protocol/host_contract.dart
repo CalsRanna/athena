@@ -18,6 +18,7 @@ abstract final class HostMethods {
   static const String sessionsList = 'sessions.list';
   static const String sessionsCreate = 'sessions.create';
   static const String sessionsFork = 'sessions.fork';
+  static const String sessionsHandoff = 'sessions.handoff';
   static const String sessionsOpen = 'sessions.open';
   static const String sessionsSnapshot = 'sessions.snapshot';
   static const String sessionsWatch = 'sessions.watch';
@@ -308,6 +309,41 @@ class SessionsForkParams {
   JsonMap toJson() => {
     'sessionId': sessionId,
     ...withOptional({}, 'title', title),
+    ...withOptional(
+      {},
+      'prompt',
+      prompt?.map((content) => content.toJson()).toList(),
+    ),
+  };
+}
+
+/// `sessions.handoff` 参数：把会话交接给另一个 Agent，继承线程记录。
+class SessionsHandoffParams {
+  const SessionsHandoffParams({
+    required this.sessionId,
+    required this.agentId,
+    this.prompt,
+  });
+
+  factory SessionsHandoffParams.fromJson(JsonMap json) => SessionsHandoffParams(
+    sessionId: jsonString(json, 'sessionId'),
+    agentId: jsonString(json, 'agentId'),
+    prompt: jsonListOrNull(json, 'prompt')
+        ?.map((item) => UserContent.fromJson(jsonValueMap(item, r'$.prompt[]')))
+        .toList(growable: false),
+  );
+
+  final String sessionId;
+
+  /// 接手会话的 Agent id。
+  final String agentId;
+
+  /// 交接后立即发送的首条消息。
+  final List<UserContent>? prompt;
+
+  JsonMap toJson() => {
+    'sessionId': sessionId,
+    'agentId': agentId,
     ...withOptional(
       {},
       'prompt',

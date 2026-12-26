@@ -276,6 +276,58 @@ void main() {
     );
   });
 
+  test('hands off a session to another agent with its history', () async {
+    final handoffHost = AgentHost(
+      drivers: {
+        'fake': const FakeAgentDriver(),
+        'other': const FakeAgentDriver(),
+      },
+    );
+    addTearDown(handoffHost.close);
+
+    final events = <HostEvent>[];
+    late SessionSummary source;
+    await _waitForTurnEnd(handoffHost.events, () async {
+      source = await handoffHost.createSession(
+        const SessionsCreateParams(
+          agentId: 'fake',
+          projectPath: null,
+          prompt: [TextUserContent(text: 'handover')],
+        ),
+      );
+    }, events);
+    final original = handoffHost.openSession(source.id);
+
+    await expectLater(
+      handoffHost.handoffSession(
+        SessionsHandoffParams(sessionId: source.id, agentId: 'fake'),
+      ),
+      throwsA(
+        isA<HostException>().having(
+          (error) => error.code,
+          'code',
+          PortErrorCode.invalidParams,
+        ),
+      ),
+    );
+
+    final handed = await handoffHost.handoffSession(
+      SessionsHandoffParams(sessionId: source.id, agentId: 'other'),
+    );
+    expect(handed.id, isNot(source.id));
+    expect(handed.agentId, 'other');
+    expect(handed.parentId, source.id);
+    expect(handed.title, original.session.title);
+    expect(
+      handoffHost
+          .openSession(handed.id)
+          .entries
+          .map((entry) => entry.kind)
+          .toList(),
+      original.entries.map((entry) => entry.kind).toList(),
+    );
+  });
+
   test('attaches a subagent entry to the parent session', () async {
     final parent = await host.createSession(
       const SessionsCreateParams(agentId: 'fake', projectPath: '/tmp/project'),

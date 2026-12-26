@@ -114,11 +114,52 @@ class AgentHost {
         'Unknown agent: ${source.agentId}',
       );
     }
-    final session = await _spawnSession(
+    return _branchSession(
+      source,
       driver: driver,
       agentId: source.agentId,
-      projectPath: source.scratch ? null : source.projectPath,
       title: params.title ?? source.title,
+      prompt: params.prompt,
+    );
+  }
+
+  /// 把会话交接给另一个 Agent：新会话使用目标 Agent 并继承线程记录。
+  Future<SessionSummary> handoffSession(SessionsHandoffParams params) async {
+    final source = _requireSession(params.sessionId);
+    final driver = _drivers[params.agentId];
+    if (driver == null) {
+      throw HostException(
+        PortErrorCode.invalidParams,
+        'Unknown agent: ${params.agentId}',
+      );
+    }
+    if (params.agentId == source.agentId) {
+      throw HostException(
+        PortErrorCode.invalidParams,
+        'Session is already handled by ${params.agentId}',
+      );
+    }
+    return _branchSession(
+      source,
+      driver: driver,
+      agentId: params.agentId,
+      title: source.title,
+      prompt: params.prompt,
+    );
+  }
+
+  Future<SessionSummary> _branchSession(
+    _SessionState source, {
+    required AgentDriver driver,
+    required String agentId,
+    required String? title,
+    required List<UserContent>? prompt,
+  }) async {
+    final session = await _spawnSession(
+      driver: driver,
+      agentId: agentId,
+      projectPath: source.scratch ? null : source.projectPath,
+      title: title,
       parentId: source.id,
       origin: SessionOrigin.user,
     );
@@ -134,7 +175,7 @@ class AgentHost {
       ]);
     }
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
-    _scheduleInitialPrompt(session, params.prompt);
+    _scheduleInitialPrompt(session, prompt);
     return _summaryOf(session);
   }
 

@@ -302,6 +302,36 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  /// 把当前会话交接给另一个 Agent：在新窗格打开接手的新会话。
+  Future<void> handoffSession(String agentId, {String? paneKey}) async {
+    if (!isConnected) return;
+    final target = paneByKey(paneKey) ?? activePane;
+    final source = target.snapshot;
+    if (source == null) return;
+    actionError = null;
+    try {
+      final result = await _connection.request(
+        HostMethods.sessionsHandoff,
+        SessionsHandoffParams(
+          sessionId: source.session.id,
+          agentId: agentId,
+        ).toJson(),
+      );
+      final summary = SessionSummary.fromJson(
+        jsonValueMap(result, r'$.handoff'),
+      );
+      _upsertSummary(summary);
+      if (panes.length < maxPanes) {
+        await addPane(sessionId: summary.id);
+      } else {
+        await selectSession(summary.id, paneKey: target.key);
+      }
+    } on Object catch (error) {
+      actionError = formatPortErrorMessage(error);
+      notifyListeners();
+    }
+  }
+
   /// 把 [sessionId] 加载到指定（或活动）窗格；会话已在其他窗格时切换到那个窗格。
   Future<void> selectSession(String sessionId, {String? paneKey}) async {
     if (!isConnected) return;
