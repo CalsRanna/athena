@@ -100,6 +100,12 @@ List<String>? jsonStringListOrNull(JsonMap json, String key, {String? path}) {
   return jsonStringList(json, key, path: path);
 }
 
+/// 解码可空的数字数组。
+List<int>? jsonIntListOrNull(JsonMap json, String key, {String? path}) {
+  if (json[key] == null) return null;
+  return jsonIntList(json, key, path: path);
+}
+
 /// 解码 [JsonMap] 中的数字数组。
 List<int> jsonIntList(JsonMap json, String key, {String? path}) {
   final fieldPath = '${path ?? r'$'}.$key';

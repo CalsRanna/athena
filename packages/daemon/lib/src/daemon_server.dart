@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:athena_agent_host/athena_agent_host.dart';
 import 'package:athena_core/athena_core.dart';
 
+import 'routines.dart';
+
 /// 本地 daemon：承载 [AgentHost]，经 WebSocket 提供 port-rpc 接口。
 ///
 /// 连接地址为 `ws://<host>:<port>/ws`，需要 `Authorization: Bearer <token>` 请求头。
@@ -17,6 +19,7 @@ class DaemonServer {
     required this._token,
     required this._agentHost,
     required this._ownsHost,
+    required this._routines,
   });
 
   static Future<DaemonServer> start({
@@ -24,14 +27,23 @@ class DaemonServer {
     int port = 0,
     String? token,
     AgentHost? agentHost,
+    RoutineScheduler? routines,
+    String? routineStorePath,
   }) async {
     final http = await HttpServer.bind(host, port);
+    final resolvedHost = agentHost ?? AgentHost();
+    final scheduler =
+        routines ??
+        RoutineScheduler(host: resolvedHost, storePath: routineStorePath);
+    await scheduler.load();
+    scheduler.start();
     final server = DaemonServer._(
       http: http,
       host: host,
       token: token ?? generateDaemonToken(),
-      agentHost: agentHost ?? AgentHost(),
+      agentHost: resolvedHost,
       ownsHost: agentHost == null,
+      routines: scheduler,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -49,6 +61,7 @@ class DaemonServer {
   final String _token;
   final AgentHost _agentHost;
   final bool _ownsHost;
+  final RoutineScheduler _routines;
   late final StreamSubscription<HostEvent> _eventsSubscription;
   late final StreamSubscription<HttpRequest> _httpSubscription;
   final Set<WebSocket> _sockets = {};
@@ -61,6 +74,8 @@ class DaemonServer {
   String get token => _token;
 
   AgentHost get agentHost => _agentHost;
+
+  RoutineScheduler get routines => _routines;
 
   Uri get wsUri => Uri(scheme: 'ws', host: _host, port: port, path: '/ws');
 
@@ -249,6 +264,29 @@ class DaemonServer {
           TerminalRunParams.fromJson(params),
         );
         return result.toJson();
+      case HostMethods.routinesList:
+        return _routines
+            .list()
+            .map((Routine routine) => routine.toJson())
+            .toList();
+      case HostMethods.routinesCreate:
+        final routine = await _routines.create(
+          RoutineCreateParams.fromJson(params),
+        );
+        return routine.toJson();
+      case HostMethods.routinesUpdate:
+        final routine = await _routines.update(
+          RoutineUpdateParams.fromJson(params),
+        );
+        return routine.toJson();
+      case HostMethods.routinesDelete:
+        await _routines.delete(RoutineIdParams.fromJson(params).id);
+        return null;
+      case HostMethods.routinesRun:
+        final summary = await _routines.runNow(
+          RoutineIdParams.fromJson(params).id,
+        );
+        return summary.toJson();
       default:
         throw HostException(
           PortErrorCode.unknownMethod,
@@ -276,6 +314,7 @@ class DaemonServer {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    await _routines.close();
     await _eventsSubscription.cancel();
     for (final socket in _sockets.toList(growable: false)) {
       try {

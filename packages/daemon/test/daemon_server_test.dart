@@ -77,8 +77,10 @@ Future<void> _waitForTurnDone(
 
 void main() {
   late DaemonServer server;
+  late Directory routineDir;
 
   setUp(() async {
+    routineDir = await Directory.systemTemp.createTemp('athena-routines-');
     server = await DaemonServer.start(
       token: 'test-token',
       agentHost: AgentHost(
@@ -88,10 +90,14 @@ void main() {
           ),
         },
       ),
+      routineStorePath: '${routineDir.path}/routines.json',
     );
   });
 
-  tearDown(() => server.close());
+  tearDown(() async {
+    await server.close();
+    if (await routineDir.exists()) await routineDir.delete(recursive: true);
+  });
 
   test('rejects connections without the bearer token', () async {
     await expectLater(
@@ -251,6 +257,64 @@ void main() {
         isA<PortError>().having((error) => error.code, 'code', 'not_found'),
       ),
     );
+  });
+
+  test('manages routines over WebSocket', () async {
+    final socket = await WebSocket.connect(
+      server.wsUri.toString(),
+      headers: {'Authorization': 'Bearer ${server.token}'},
+    );
+    final client = _TestClient(socket);
+    addTearDown(client.close);
+
+    final createdRaw = await client.request(
+      HostMethods.routinesCreate,
+      const RoutineCreateParams(
+        name: '巡检',
+        prompt: '检查仓库',
+        schedule: RoutineSchedule.every(minutes: 5),
+        agentId: 'fake',
+        enabled: false,
+      ).toJson(),
+    );
+    final routine = Routine.fromJson(
+      jsonValueMap(createdRaw, r'$.routinesCreate'),
+    );
+    expect(routine.name, '巡检');
+    expect(routine.enabled, isFalse);
+
+    final listed = await client.request(HostMethods.routinesList, const {});
+    final routines = [
+      for (final item in jsonValueList(listed, r'$'))
+        Routine.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+    expect(routines.single.id, routine.id);
+
+    final updatedRaw = await client.request(
+      HostMethods.routinesUpdate,
+      RoutineUpdateParams(id: routine.id, enabled: true).toJson(),
+    );
+    final updated = Routine.fromJson(
+      jsonValueMap(updatedRaw, r'$.routinesUpdate'),
+    );
+    expect(updated.enabled, isTrue);
+    expect(updated.nextRunAt, isNotNull);
+
+    final runRaw = await client.request(
+      HostMethods.routinesRun,
+      RoutineIdParams(id: routine.id).toJson(),
+    );
+    final summary = SessionSummary.fromJson(
+      jsonValueMap(runRaw, r'$.routinesRun'),
+    );
+    expect(summary.title, '巡检');
+
+    await client.request(
+      HostMethods.routinesDelete,
+      RoutineIdParams(id: routine.id).toJson(),
+    );
+    final after = await client.request(HostMethods.routinesList, const {});
+    expect(jsonValueList(after, r'$'), isEmpty);
   });
 
   test('discovers and removes the daemon endpoint file', () async {

@@ -37,6 +37,13 @@ abstract final class HostMethods {
   static const String gitDiff = 'git.diff';
   static const String gitPr = 'git.pr';
   static const String terminalRun = 'terminal.run';
+
+  // 自动化：Routines。
+  static const String routinesList = 'routines.list';
+  static const String routinesCreate = 'routines.create';
+  static const String routinesUpdate = 'routines.update';
+  static const String routinesDelete = 'routines.delete';
+  static const String routinesRun = 'routines.run';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。
