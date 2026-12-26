@@ -51,6 +51,7 @@ class _CodexSession implements AgentSession {
   int _nextRequestId = 0;
   int _nextPermissionSeq = 0;
   final Map<String, _CodexPendingPermission> _pendingPermissions = {};
+  final Map<String, _CodexQuestionRequest> _pendingQuestions = {};
   String? _sessionId;
   _CodexTurn? _activeTurn;
   bool _disposed = false;
@@ -165,6 +166,10 @@ class _CodexSession implements AgentSession {
       _requestApproval(id, method, params);
       return;
     }
+    if (method == 'item/tool/requestUserInput') {
+      _requestUserInput(id, params);
+      return;
+    }
     _write({
       'id': id,
       'error': {'code': -32601, 'message': 'Unsupported method: $method'},
@@ -237,6 +242,82 @@ class _CodexSession implements AgentSession {
     );
   }
 
+  void _requestUserInput(Object serverId, Map<String, Object?> params) {
+    final turn = _activeTurn;
+    if (turn == null || turn.closed) {
+      _write({
+        'id': serverId,
+        'result': {'answers': <String, Object?>{}},
+      });
+      return;
+    }
+    final requestId = 'codex-q-${++_nextPermissionSeq}';
+    final itemId = params['itemId'] is String ? params['itemId'] as String : '';
+    final questions = <PendingQuestion>[];
+    final meta = <_CodexQuestionMeta>[];
+    final rawQuestions = params['questions'];
+    if (rawQuestions is List) {
+      for (final raw in rawQuestions) {
+        if (raw is! Map) continue;
+        final id = raw['id'];
+        final question = raw['question'];
+        if (id is! String || question is! String) continue;
+        final header = raw['header'];
+        final options = <QuestionOption>[];
+        final labels = <String>[];
+        final rawOptions = raw['options'];
+        if (rawOptions is List) {
+          for (final rawOption in rawOptions) {
+            if (rawOption is Map && rawOption['label'] is String) {
+              final label = rawOption['label'] as String;
+              labels.add(label);
+              final description = rawOption['description'];
+              options.add(
+                QuestionOption(
+                  label: label,
+                  description: description is String ? description : null,
+                ),
+              );
+            }
+          }
+        }
+        questions.add(
+          PendingQuestion(
+            header: header is String ? header : '',
+            question: question,
+            multiSelect: false,
+            options: options,
+            allowsText: raw['isOther'] == true || options.isEmpty,
+            secret: raw['isSecret'] == true,
+          ),
+        );
+        meta.add(_CodexQuestionMeta(id: id, optionLabels: labels));
+      }
+    }
+    if (questions.isEmpty) {
+      _write({
+        'id': serverId,
+        'result': {'answers': <String, Object?>{}},
+      });
+      return;
+    }
+    _pendingQuestions[requestId] = _CodexQuestionRequest(
+      serverId: serverId,
+      questions: meta,
+    );
+    _emit(
+      turn,
+      DriverPermissionRequested(
+        requestId: requestId,
+        toolId: itemId,
+        title: '需要你的回答',
+        toolKind: ToolKind.think,
+        questions: questions,
+        options: const [],
+      ),
+    );
+  }
+
   List<String> _availableDecisions(Object? raw) {
     if (raw is! List) return const [];
     const known = {'accept', 'acceptForSession', 'decline', 'cancel'};
@@ -271,14 +352,22 @@ class _CodexSession implements AgentSession {
   };
 
   void _clearPendingPermissions({String? decision}) {
-    if (_pendingPermissions.isEmpty) return;
     final pending = _pendingPermissions.values.toList(growable: false);
     _pendingPermissions.clear();
-    if (decision == null) return;
-    for (final item in pending) {
+    final questions = _pendingQuestions.values.toList(growable: false);
+    _pendingQuestions.clear();
+    if (decision != null) {
+      for (final item in pending) {
+        _write({
+          'id': item.serverId,
+          'result': {'decision': decision},
+        });
+      }
+    }
+    for (final item in questions) {
       _write({
         'id': item.serverId,
-        'result': {'decision': decision},
+        'result': {'answers': <String, Object?>{}},
       });
     }
   }
@@ -288,6 +377,31 @@ class _CodexSession implements AgentSession {
     String requestId,
     PermissionAnswer answer,
   ) async {
+    final questionRequest = _pendingQuestions.remove(requestId);
+    if (questionRequest != null) {
+      final answersMap = <String, Object?>{};
+      for (final item in answer.answers ?? const <QuestionAnswer>[]) {
+        if (item.question < 0 ||
+            item.question >= questionRequest.questions.length) {
+          continue;
+        }
+        final meta = questionRequest.questions[item.question];
+        final values = <String>[];
+        for (final choice in item.choices) {
+          if (choice >= 0 && choice < meta.optionLabels.length) {
+            values.add(meta.optionLabels[choice]);
+          }
+        }
+        final text = item.text?.trim();
+        if (text != null && text.isNotEmpty) values.add(text);
+        answersMap[meta.id] = {'answers': values};
+      }
+      _write({
+        'id': questionRequest.serverId,
+        'result': {'answers': answersMap},
+      });
+      return;
+    }
     final pending = _pendingPermissions.remove(requestId);
     if (pending == null) return;
     final decision = switch (answer.optionId) {
@@ -663,4 +777,18 @@ class _CodexPendingPermission {
   _CodexPendingPermission({required this.serverId});
 
   final Object serverId;
+}
+
+class _CodexQuestionRequest {
+  _CodexQuestionRequest({required this.serverId, required this.questions});
+
+  final Object serverId;
+  final List<_CodexQuestionMeta> questions;
+}
+
+class _CodexQuestionMeta {
+  _CodexQuestionMeta({required this.id, required this.optionLabels});
+
+  final String id;
+  final List<String> optionLabels;
 }

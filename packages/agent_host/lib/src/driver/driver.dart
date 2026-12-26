@@ -70,6 +70,7 @@ final class DriverPermissionRequested extends DriverEvent {
     this.toolKind,
     this.rawInput,
     this.reason,
+    this.questions,
   });
 
   /// 本次权限请求的 id，回答时原样传回。
@@ -83,6 +84,9 @@ final class DriverPermissionRequested extends DriverEvent {
   final String? rawInput;
   final String? reason;
   final List<PermissionOption> options;
+
+  /// 结构化提问的问题列表；存在时由用户逐题作答而不是选择允许/拒绝选项。
+  final List<PendingQuestion>? questions;
 }
 
 /// 驱动内的错误（转成提示条目显示，不直接结束回合）。

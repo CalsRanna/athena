@@ -9,6 +9,12 @@ import 'package:flutter/material.dart';
 /// 回答权限请求的回调：传入请求 id 与选项 id。
 typedef PermissionResponder = void Function(String requestId, String optionId);
 
+/// 提交结构化提问回答的回调。
+typedef QuestionResponder = void Function(
+  String requestId,
+  List<QuestionAnswer> answers,
+);
+
 /// Athena 最小工作台：左侧会话列表，右侧对话区与输入框。
 class AthenaWorkbenchPage extends StatefulWidget {
   const AthenaWorkbenchPage({super.key, this.controller});
@@ -475,6 +481,9 @@ class _MainPane extends StatelessWidget {
                         onRespondPermission: (requestId, optionId) => unawaited(
                           controller.respondPermission(requestId, optionId),
                         ),
+                        onRespondQuestions: (requestId, answers) => unawaited(
+                          controller.respondWithAnswers(requestId, answers),
+                        ),
                       ),
                     );
                   },
@@ -602,10 +611,15 @@ class _Composer extends StatelessWidget {
 }
 
 class _EntryView extends StatelessWidget {
-  const _EntryView({required this.entry, required this.onRespondPermission});
+  const _EntryView({
+    required this.entry,
+    required this.onRespondPermission,
+    required this.onRespondQuestions,
+  });
 
   final ThreadEntry entry;
   final PermissionResponder onRespondPermission;
+  final QuestionResponder onRespondQuestions;
 
   @override
   Widget build(BuildContext context) {
@@ -616,6 +630,7 @@ class _EntryView extends StatelessWidget {
       ToolEntry entry => _ToolCard(
         entry: entry,
         onRespondPermission: onRespondPermission,
+        onRespondQuestions: onRespondQuestions,
       ),
       SubagentEntry entry => _CaptionLine(text: '子会话：${entry.sessionId}'),
       PlanEntry entry => _PlanCard(entry: entry),
@@ -706,10 +721,15 @@ class _ThoughtBlock extends StatelessWidget {
 }
 
 class _ToolCard extends StatelessWidget {
-  const _ToolCard({required this.entry, required this.onRespondPermission});
+  const _ToolCard({
+    required this.entry,
+    required this.onRespondPermission,
+    required this.onRespondQuestions,
+  });
 
   final ToolEntry entry;
   final PermissionResponder onRespondPermission;
+  final QuestionResponder onRespondQuestions;
 
   @override
   Widget build(BuildContext context) {
@@ -763,6 +783,7 @@ class _ToolCard extends StatelessWidget {
               entry: entry,
               permission: entry.permission!,
               onSelect: onRespondPermission,
+              onRespondQuestions: onRespondQuestions,
             ),
           ] else if (entry.permissionResult != null) ...[
             const SizedBox(height: AthenaSpacing.sm),
@@ -813,20 +834,25 @@ class _ApprovalPanel extends StatelessWidget {
     required this.entry,
     required this.permission,
     required this.onSelect,
+    required this.onRespondQuestions,
   });
 
   final ToolEntry entry;
   final PendingPermission permission;
   final PermissionResponder onSelect;
+  final QuestionResponder onRespondQuestions;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final questions = permission.questions;
+    final hasQuestions = questions != null && questions.isNotEmpty;
     final risky =
-        permission.risk == PermissionRisk.risky ||
-        permission.risk == PermissionRisk.destructive ||
-        permission.risky == true ||
-        isRiskyCommand(entry.rawInput, title: entry.title);
+        !hasQuestions &&
+        (permission.risk == PermissionRisk.risky ||
+            permission.risk == PermissionRisk.destructive ||
+            permission.risky == true ||
+            isRiskyCommand(entry.rawInput, title: entry.title));
     return Container(
       padding: const EdgeInsets.all(AthenaSpacing.md),
       decoration: BoxDecoration(
@@ -844,7 +870,7 @@ class _ApprovalPanel extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '需要你的授权',
+                  hasQuestions ? '需要你的回答' : '需要你的授权',
                   style: AthenaTextStyles.bodyStrong.copyWith(
                     color: colors.textPrimary,
                   ),
@@ -891,7 +917,13 @@ class _ApprovalPanel extends StatelessWidget {
               style: AthenaTextStyles.caption.copyWith(color: colors.danger),
             ),
           ],
-          if (permission.options.isNotEmpty) ...[
+          if (hasQuestions)
+            _QuestionForm(
+              questions: questions,
+              permission: permission,
+              onRespondQuestions: onRespondQuestions,
+            )
+          else if (permission.options.isNotEmpty) ...[
             const SizedBox(height: AthenaSpacing.sm),
             Wrap(
               spacing: AthenaSpacing.xs,
@@ -906,6 +938,243 @@ class _ApprovalPanel extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _QuestionForm extends StatefulWidget {
+  const _QuestionForm({
+    required this.questions,
+    required this.permission,
+    required this.onRespondQuestions,
+  });
+
+  final List<PendingQuestion> questions;
+  final PendingPermission permission;
+  final QuestionResponder onRespondQuestions;
+
+  @override
+  State<_QuestionForm> createState() => _QuestionFormState();
+}
+
+class _QuestionFormState extends State<_QuestionForm> {
+  late final List<Set<int>> _choices = [
+    for (final _ in widget.questions) <int>{},
+  ];
+  late final List<TextEditingController> _texts = [
+    for (final _ in widget.questions) TextEditingController(),
+  ];
+
+  @override
+  void dispose() {
+    for (final controller in _texts) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _toggle(int question, int optionIndex, bool multiSelect) {
+    setState(() {
+      final selected = _choices[question];
+      if (multiSelect) {
+        if (!selected.add(optionIndex)) selected.remove(optionIndex);
+      } else if (selected.contains(optionIndex)) {
+        selected.clear();
+      } else {
+        selected
+          ..clear()
+          ..add(optionIndex);
+      }
+    });
+  }
+
+  void _submit() {
+    final answers = <QuestionAnswer>[];
+    for (var index = 0; index < widget.questions.length; index++) {
+      final choices = _choices[index].toList()..sort();
+      final text = _texts[index].text.trim();
+      answers.add(
+        QuestionAnswer(
+          question: index,
+          choices: choices,
+          text: text.isEmpty ? null : text,
+        ),
+      );
+    }
+    widget.onRespondQuestions(widget.permission.requestId, answers);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(AthenaRadius.lg);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < widget.questions.length; index++) ...[
+          if (index > 0) const SizedBox(height: AthenaSpacing.md),
+          _buildQuestion(context, index, widget.questions[index], radius),
+        ],
+        const SizedBox(height: AthenaSpacing.md),
+        _ActionButton(label: '提交回答', primary: true, onTap: _submit),
+      ],
+    );
+  }
+
+  Widget _buildQuestion(
+    BuildContext context,
+    int index,
+    PendingQuestion question,
+    BorderRadius radius,
+  ) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (question.header.trim().isNotEmpty) ...[
+          Text(
+            question.header,
+            style: AthenaTextStyles.caption.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+        ],
+        Text(
+          question.question,
+          style: AthenaTextStyles.bodyStrong.copyWith(
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: AthenaSpacing.xs),
+        for (
+          var optionIndex = 0;
+          optionIndex < question.options.length;
+          optionIndex++
+        )
+          Padding(
+            padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+            child: _QuestionOptionTile(
+              option: question.options[optionIndex],
+              selected: _choices[index].contains(optionIndex),
+              multiSelect: question.multiSelect,
+              onTap: () => _toggle(index, optionIndex, question.multiSelect),
+            ),
+          ),
+        if (question.allowsText) ...[
+          const SizedBox(height: AthenaSpacing.xs),
+          TextField(
+            controller: _texts[index],
+            obscureText: question.secret,
+            style: AthenaTextStyles.body.copyWith(color: colors.textPrimary),
+            cursorColor: colors.accent,
+            decoration: InputDecoration(
+              hintText: question.secret ? '输入回答（不会保存）' : '输入回答…',
+              hintStyle: AthenaTextStyles.body.copyWith(
+                color: colors.textPlaceholder,
+              ),
+              filled: true,
+              fillColor: colors.bgSurface,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AthenaSpacing.md,
+                vertical: AthenaSpacing.sm,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(
+                  color: colors.borderDefault,
+                  width: AthenaSize.borderWidth,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: radius,
+                borderSide: BorderSide(
+                  color: colors.controlOn,
+                  width: AthenaSize.borderWidthFocus,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _QuestionOptionTile extends StatelessWidget {
+  const _QuestionOptionTile({
+    required this.option,
+    required this.selected,
+    required this.multiSelect,
+    required this.onTap,
+  });
+
+  final QuestionOption option;
+  final bool selected;
+  final bool multiSelect;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AthenaRadius.md);
+    final marker = multiSelect
+        ? (selected ? '☑' : '☐')
+        : (selected ? '◉' : '○');
+    return Material(
+      color: selected ? colors.bgSelected : colors.bgSurface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AthenaSpacing.sm,
+            vertical: AthenaSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              color: selected ? colors.controlOn : colors.borderDefault,
+              width: AthenaSize.borderWidth,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                marker,
+                style: AthenaTextStyles.body.copyWith(
+                  color: selected ? colors.controlOn : colors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: AthenaSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      option.label,
+                      style: AthenaTextStyles.body.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    if (option.description != null &&
+                        option.description!.trim().isNotEmpty) ...[
+                      const SizedBox(height: AthenaSpacing.xs),
+                      Text(
+                        option.description!,
+                        style: AthenaTextStyles.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

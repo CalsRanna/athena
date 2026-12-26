@@ -71,9 +71,72 @@ Future<void> _runTurn(
   Map<String, Completer<Map<String, Object?>>> controlWaiters,
 ) async {
   final approve = prompt.contains('approve');
+  final ask = prompt.contains('ask');
   final slow = prompt.contains('slow');
   Future<void> pause() =>
       Future<void>.delayed(Duration(milliseconds: slow ? 120 : 5));
+
+  if (ask) {
+    send({
+      'type': 'stream_event',
+      'event': {
+        'type': 'content_block_delta',
+        'index': 0,
+        'delta': {'type': 'thinking_delta', 'thinking': '想一下。'},
+      },
+    });
+    await pause();
+    final waiter = Completer<Map<String, Object?>>();
+    controlWaiters['ctrl-q1'] = waiter;
+    send({
+      'type': 'control_request',
+      'request_id': 'ctrl-q1',
+      'request': {
+        'subtype': 'can_use_tool',
+        'tool_name': 'AskUserQuestion',
+        'display_name': 'AskUserQuestion',
+        'tool_use_id': 'toolu_q1',
+        'input': {
+          'questions': [
+            {
+              'question': '继续吗？',
+              'header': '确认',
+              'multiSelect': false,
+              'options': [
+                {'label': '是', 'description': '继续执行'},
+                {'label': '否', 'description': '停止执行'},
+              ],
+            },
+          ],
+        },
+      },
+    });
+    final answer = await waiter.future.timeout(const Duration(seconds: 5));
+    final updated = answer['updatedInput'];
+    String? answerText;
+    if (updated is Map && updated['answers'] is Map) {
+      answerText = '${(updated['answers'] as Map)['继续吗？']}';
+    }
+    await pause();
+    send({
+      'type': 'stream_event',
+      'event': {
+        'type': 'content_block_delta',
+        'index': 1,
+        'delta': {
+          'type': 'text_delta',
+          'text': 'Claude 回复：$prompt（回答=$answerText）',
+        },
+      },
+    });
+    send({
+      'type': 'result',
+      'subtype': 'success',
+      'is_error': false,
+      'result': 'Claude 回复：$prompt（回答=$answerText）',
+    });
+    return;
+  }
 
   send({
     'type': 'stream_event',

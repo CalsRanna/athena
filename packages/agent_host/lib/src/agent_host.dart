@@ -216,13 +216,27 @@ class AgentHost {
         }
       }
     }
-    final PermissionResult result = option == null
-        ? const PermissionCancelled()
-        : PermissionOptionResult(
-            optionId: option.id,
-            kind: option.kind,
-            note: params.note,
-          );
+    final answeredQuestions = _answeredQuestions(
+      pending.questions,
+      params.answers,
+    );
+    final PermissionResult result;
+    if (option != null) {
+      result = PermissionOptionResult(
+        optionId: option.id,
+        kind: option.kind,
+        note: params.note,
+        questions: answeredQuestions,
+      );
+    } else if (params.answers != null && params.answers!.isNotEmpty) {
+      result = PermissionOptionResult(
+        optionId: 'answers',
+        kind: PermissionKind.allowOnce,
+        questions: answeredQuestions,
+      );
+    } else {
+      result = const PermissionCancelled();
+    }
     _applyPermissionResult(session, pending.entryId, result);
     final now = _now();
     session
@@ -545,6 +559,7 @@ class AgentHost {
     final pendingPermission = PendingPermission(
       requestId: event.requestId,
       options: event.options,
+      questions: event.questions,
       reason: event.reason,
     );
     final existingId = event.toolId.isEmpty
@@ -588,6 +603,7 @@ class AgentHost {
       turn: turn,
       entryId: entryId,
       options: event.options,
+      questions: event.questions,
     );
     final now = _now();
     session
@@ -595,6 +611,54 @@ class AgentHost {
       ..attention = SessionAttention.permission
       ..updatedAt = now;
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+  }
+
+  List<AnsweredQuestion>? _answeredQuestions(
+    List<PendingQuestion>? questions,
+    List<QuestionAnswer>? answers,
+  ) {
+    if (questions == null || questions.isEmpty) return null;
+    final result = <AnsweredQuestion>[];
+    for (var index = 0; index < questions.length; index++) {
+      final question = questions[index];
+      QuestionAnswer? answer;
+      if (answers != null) {
+        for (final candidate in answers) {
+          if (candidate.question == index) {
+            answer = candidate;
+            break;
+          }
+        }
+      }
+      if (answer == null) {
+        result.add(
+          AnsweredQuestion(question: question.question, answered: false),
+        );
+        continue;
+      }
+      final labels = <String>[];
+      for (final choice in answer.choices) {
+        if (choice >= 0 && choice < question.options.length) {
+          labels.add(question.options[choice].label);
+        }
+      }
+      final text = answer.text?.trim();
+      if (text != null && text.isNotEmpty) labels.add(text);
+      if (question.secret) {
+        result.add(
+          AnsweredQuestion(question: question.question, answered: true),
+        );
+      } else {
+        result.add(
+          AnsweredQuestion(
+            question: question.question,
+            answered: labels.isNotEmpty,
+            answer: labels.isEmpty ? null : labels.join(', '),
+          ),
+        );
+      }
+    }
+    return result;
   }
 
   void _applyPermissionResult(
@@ -926,9 +990,11 @@ class _PendingPermission {
     required this.turn,
     required this.entryId,
     required this.options,
+    this.questions,
   });
 
   final _TurnState turn;
   final String entryId;
   final List<PermissionOption> options;
+  final List<PendingQuestion>? questions;
 }

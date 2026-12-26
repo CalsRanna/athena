@@ -86,7 +86,62 @@ SessionSnapshot _snapshot() => SessionSnapshot(
   plan: null,
 );
 
+SessionSnapshot _questionSnapshot() => SessionSnapshot(
+  session: const SessionView(
+    id: 's1',
+    agentId: 'claude-code',
+    projectPath: '/tmp/project',
+    acpSessionId: null,
+    status: SessionStatus.running,
+    title: '提问测试',
+    error: null,
+    turnStartedAt: 1,
+    turnStartUsed: null,
+    createdAt: 1,
+    updatedAt: 1,
+    parentId: null,
+    origin: SessionOrigin.user,
+    queuePaused: false,
+  ),
+  entries: const [
+    ToolEntry(
+      id: 'e-q',
+      title: 'AskUserQuestion',
+      toolKind: ToolKind.think,
+      status: ToolStatus.inProgress,
+      content: [],
+      locations: [],
+      permission: PendingPermission(
+        requestId: 'req-q',
+        options: [],
+        questions: [
+          PendingQuestion(
+            header: '确认',
+            question: '继续吗？',
+            multiSelect: false,
+            options: [
+              QuestionOption(label: '是', description: '继续执行'),
+              QuestionOption(label: '否', description: '停止执行'),
+            ],
+            allowsText: false,
+            secret: false,
+          ),
+        ],
+      ),
+      permissionResult: null,
+    ),
+  ],
+  seq: 1,
+  epoch: 'epoch-1',
+  older: null,
+  plan: null,
+);
+
 class _ApprovalConnection implements DaemonConnection {
+  _ApprovalConnection({SessionSnapshot? snapshot})
+    : snapshot = snapshot ?? _snapshot();
+
+  final SessionSnapshot snapshot;
   final _events = StreamController<HostEvent>.broadcast();
   final _closed = StreamController<void>.broadcast();
   final List<(String, Object?)> requests = [];
@@ -118,7 +173,7 @@ class _ApprovalConnection implements DaemonConnection {
       case HostMethods.sessionsList:
         return [_summary().toJson()];
       case HostMethods.sessionsOpen:
-        return _snapshot().toJson();
+        return snapshot.toJson();
       case HostMethods.sessionsWatch:
         return null;
       case HostMethods.permissionsRespond:
@@ -165,5 +220,46 @@ void main() {
     expect(params['sessionId'], 's1');
     expect(params['requestId'], 'req-1');
     expect(params['optionId'], 'allow-1');
+  });
+
+  testWidgets('question card collects an answer and submits it', (
+    tester,
+  ) async {
+    final connection = _ApprovalConnection(snapshot: _questionSnapshot());
+    final controller = WorkbenchController(
+      connection: connection,
+      locateDaemon: () async => _endpoint,
+      pickProject: () async => null,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      AthenaApp(home: AthenaWorkbenchPage(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('需要你的回答'), findsOneWidget);
+    expect(find.text('继续吗？'), findsOneWidget);
+    expect(find.text('是'), findsOneWidget);
+    expect(find.text('否'), findsOneWidget);
+    expect(find.text('提交回答'), findsOneWidget);
+
+    await tester.tap(find.text('是'));
+    await tester.pump();
+    await tester.tap(find.text('提交回答'));
+    await tester.pumpAndSettle();
+
+    final respond = connection.requests.lastWhere(
+      (request) => request.$1 == HostMethods.permissionsRespond,
+    );
+    final params = respond.$2! as Map<String, Object?>;
+    expect(params['sessionId'], 's1');
+    expect(params['requestId'], 'req-q');
+    expect(params['answers'], [
+      {
+        'question': 0,
+        'choices': [0],
+      },
+    ]);
   });
 }

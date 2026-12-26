@@ -42,8 +42,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | Agent | agentId | CLI | 协议与要点 |
 |---|---|---|---|
 | Fake Agent | `fake` | 内置 | 脚本化事件（`tools/fake_agent`） |
-| Claude Code | `claude-code` | `claude` | 双向 stream-json：`-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`；`control_request`（`can_use_tool`）等待用户批准，允许时回 `behavior: allow` 与原始 `updatedInput`，拒绝时回 `behavior: deny`；取消时结束进程，下回合用 `--resume <sessionId>` 续接 |
-| Codex | `codex` | `codex app-server` | JSON-RPC NDJSON：`initialize → thread/start（ephemeral, approvalPolicy=on-request, sandbox=workspace-write）→ turn/start`；`item/commandExecution/requestApproval` / `item/fileChange/requestApproval` 等待用户选择 `accept/acceptForSession/decline/cancel`；取消发 `turn/interrupt` |
+| Claude Code | `claude-code` | `claude` | 双向 stream-json：`-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio`；`control_request`（`can_use_tool`）等待用户批准，允许时回 `behavior: allow` 与原始 `updatedInput`，拒绝时回 `behavior: deny`；`AskUserQuestion` 转成结构化提问，用户答案写入 `updatedInput.answers` 后允许；取消时结束进程，下回合用 `--resume <sessionId>` 续接 |
+| Codex | `codex` | `codex app-server` | JSON-RPC NDJSON：`initialize → thread/start（ephemeral, approvalPolicy=on-request, sandbox=workspace-write）→ turn/start`；`item/commandExecution/requestApproval` / `item/fileChange/requestApproval` 等待用户选择 `accept/acceptForSession/decline/cancel`；`item/tool/requestUserInput` 转成结构化提问并回 `{answers: {<questionId>: {answers: [...]}}}`；取消发 `turn/interrupt` |
 | Pi | `pi` | `pi --mode rpc` | NDJSON RPC：`get_state` / `prompt` / `abort`；监听 `message_update`、`tool_execution_start/end`，`agent_settled` 结束回合（支持 1.11） |
 | Antigravity | `antigravity` | `agy acp` | ACP stdio NDJSON：`initialize → session/new → session/prompt`；`session/update` 驱动条目，`session/request_permission` 显示审批卡片并等待用户选择，取消发 `session/cancel` |
 | OpenCode | `opencode` | `opencode acp` | 同 ACP 驱动 |
@@ -59,6 +59,10 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
    经 `session.patches` 推给客户端；会话摘要的 `permissionCount` / `attention` 变为待授权。
 3. 客户端调用 `permissions.respond`（`sessionId`、`requestId`、`optionId`、可选 `note`/`answers`），
    host 将结果写入 `ToolEntry.permissionResult` 并通知驱动回应 Agent。
+   - 结构化提问（Claude `AskUserQuestion`、Codex `item/tool/requestUserInput`）时
+     `PendingPermission.questions` 携带问题列表，客户端提交 `answers: QuestionAnswer[]`
+     （`question` 为题号、`choices` 为选项下标、`text` 为补充文字），host 把每题结果写入
+     `PermissionOptionResult.questions`，驱动再把答案映射回各 Agent 的原生格式。
 4. 回合结束或被取消时，仍在等待的权限请求自动记为 `cancelled`。
 
 审批卡片显示工具内容（`DiffToolContent` 以增删底色渲染，Codex 的 unified diff 也按行着色）、

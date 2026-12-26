@@ -207,4 +207,115 @@ void main() {
     expect(text, contains('（审批=accept）'));
     expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
   });
+
+  test('structured questions wait for the user answers', () async {
+    final directory = await _tempDir();
+    final session = await _codexDriver().start(cwd: directory.path);
+    addTearDown(session.dispose);
+
+    final events = await session
+        .runTurn(
+          const AgentTurnInput(
+            text: 'ask please',
+            content: [TextUserContent(text: 'ask please')],
+          ),
+        )
+        .map((event) {
+          if (event is DriverPermissionRequested) {
+            final questions = event.questions;
+            expect(questions, isNotNull);
+            expect(questions, hasLength(1));
+            expect(questions!.single.question, '继续吗？');
+            expect(questions.single.options.map((option) => option.label), [
+              '是',
+              '否',
+            ]);
+            unawaited(
+              session.respondPermission(
+                event.requestId,
+                const PermissionAnswer(
+                  answers: [
+                    QuestionAnswer(question: 0, choices: [0]),
+                  ],
+                ),
+              ),
+            );
+          }
+          return event;
+        })
+        .toList()
+        .timeout(const Duration(seconds: 5));
+
+    expect(events.whereType<DriverPermissionRequested>(), hasLength(1));
+    final text = events
+        .whereType<DriverTextDelta>()
+        .map((event) => event.text)
+        .join();
+    expect(text, contains('（回答=是）'));
+    expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
+  });
+
+  test('agent host routes structured question answers', () async {
+    final directory = await _tempDir();
+    final host = AgentHost(drivers: {'codex': _codexDriver()});
+    addTearDown(host.close);
+
+    final summary = await host.createSession(
+      SessionsCreateParams(agentId: 'codex', projectPath: directory.path),
+    );
+    final done = Completer<void>();
+    final subscription = host.events.listen((event) {
+      if (!done.isCompleted &&
+          event is SessionSummaryEvent &&
+          event.summary.id == summary.id &&
+          event.summary.status == SessionStatus.ready &&
+          event.summary.title == 'ask please') {
+        done.complete();
+      }
+    });
+    addTearDown(subscription.cancel);
+
+    await host.prompt(summary.id, const [TextUserContent(text: 'ask please')]);
+
+    ToolEntry? pending;
+    for (var attempt = 0; attempt < 200; attempt++) {
+      for (final entry in host.openSession(summary.id).entries) {
+        if (entry is ToolEntry &&
+            entry.permission?.questions != null &&
+            entry.permission!.questions!.isNotEmpty) {
+          pending = entry;
+          break;
+        }
+      }
+      if (pending != null) break;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(pending, isNotNull);
+    final permission = pending!.permission!;
+    expect(permission.questions!.single.question, '继续吗？');
+
+    await host.respondPermission(
+      PermissionsRespondParams(
+        sessionId: summary.id,
+        requestId: permission.requestId,
+        answers: const [
+          QuestionAnswer(question: 0, choices: [0]),
+        ],
+      ),
+    );
+    await done.future.timeout(const Duration(seconds: 5));
+
+    final snapshot = host.openSession(summary.id);
+    final agent = snapshot.entries.whereType<AgentEntry>().single;
+    expect(agent.markdown, contains('（回答=是）'));
+    final tool = snapshot.entries.whereType<ToolEntry>().firstWhere(
+      (entry) => entry.id == pending!.id,
+    );
+    expect(tool.permission, isNull);
+    final result = tool.permissionResult;
+    expect(result, isA<PermissionOptionResult>());
+    final answered = (result! as PermissionOptionResult).questions;
+    expect(answered, hasLength(1));
+    expect(answered!.single.answer, '是');
+  });
 }

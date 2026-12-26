@@ -256,17 +256,42 @@ class WorkbenchController extends ChangeNotifier {
 
   /// 回答当前会话中一个待处理的权限请求。
   Future<void> respondPermission(String requestId, String optionId) async {
+    await _respondPermission(
+      requestId,
+      PermissionsRespondParams(
+        sessionId: snapshot?.session.id ?? '',
+        requestId: requestId,
+        optionId: optionId,
+      ),
+    );
+  }
+
+  /// 提交结构化提问的回答。
+  Future<void> respondWithAnswers(
+    String requestId,
+    List<QuestionAnswer> answers,
+  ) async {
+    await _respondPermission(
+      requestId,
+      PermissionsRespondParams(
+        sessionId: snapshot?.session.id ?? '',
+        requestId: requestId,
+        answers: answers,
+      ),
+    );
+  }
+
+  Future<void> _respondPermission(
+    String requestId,
+    PermissionsRespondParams params,
+  ) async {
     final current = snapshot;
-    if (current == null) return;
+    if (current == null || params.sessionId.isEmpty) return;
     actionError = null;
     try {
       await _connection.request(
         HostMethods.permissionsRespond,
-        PermissionsRespondParams(
-          sessionId: current.session.id,
-          requestId: requestId,
-          optionId: optionId,
-        ).toJson(),
+        params.toJson(),
       );
     } on Object catch (error) {
       actionError = formatPortErrorMessage(error);

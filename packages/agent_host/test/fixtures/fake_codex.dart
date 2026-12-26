@@ -139,6 +139,42 @@ Future<void> _runTurn(
   await pause();
   if (!alive()) return;
 
+  String? askAnswer;
+  if (prompt.contains('ask')) {
+    const requestId = 600;
+    final waiter = Completer<Map<String, Object?>>();
+    approvalWaiters[requestId] = waiter;
+    send({
+      'id': requestId,
+      'method': 'item/tool/requestUserInput',
+      'params': {
+        'threadId': 'codex-thread-1',
+        'turnId': turnId,
+        'itemId': 'ask-1',
+        'questions': [
+          {
+            'id': 'q1',
+            'header': '确认',
+            'question': '继续吗？',
+            'options': [
+              {'label': '是', 'description': '继续执行'},
+              {'label': '否', 'description': '停止执行'},
+            ],
+            'isOther': false,
+            'isSecret': false,
+          },
+        ],
+      },
+    });
+    final answer = await waiter.future.timeout(const Duration(seconds: 5));
+    final answers = answer['answers'];
+    if (answers is Map && answers['q1'] is Map) {
+      final values = (answers['q1'] as Map)['answers'];
+      if (values is List) askAnswer = values.join(',');
+    }
+    if (!alive()) return;
+  }
+
   final command = approve ? 'rm -rf /tmp/x' : 'echo hi';
   String? decision;
   if (approve) {
@@ -211,7 +247,11 @@ Future<void> _runTurn(
   });
   await pause();
   if (!alive()) return;
-  final suffix = decision == null ? '' : '（审批=$decision）';
+  final notes = [
+    if (decision != null) '审批=$decision',
+    if (askAnswer != null) '回答=$askAnswer',
+  ];
+  final suffix = notes.isEmpty ? '' : '（${notes.join('，')}）';
   notify('item/agentMessage/delta', {'itemId': 'msg-1', 'delta': '你好，'});
   notify('item/agentMessage/delta', {
     'itemId': 'msg-1',

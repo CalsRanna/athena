@@ -54,7 +54,7 @@ class _ClaudeSession implements AgentSession {
   _ClaudeTurn? _activeTurn;
   bool _disposed = false;
   bool _cancelling = false;
-  final Map<String, Object?> _pendingPermissions = {};
+  final Map<String, _ClaudePendingPermission> _pendingPermissions = {};
 
   @override
   String? get agentSessionId => _sessionId;
@@ -238,30 +238,80 @@ class _ClaudeSession implements AgentSession {
     final description = request['description'] is String
         ? request['description'] as String
         : null;
-    _pendingPermissions[requestId] = input;
+    final isQuestionTool = toolName == 'AskUserQuestion';
+    final questions = isQuestionTool
+        ? _parseQuestions(input)
+        : const <PendingQuestion>[];
+    _pendingPermissions[requestId] = _ClaudePendingPermission(
+      input: input,
+      isQuestionTool: isQuestionTool && questions.isNotEmpty,
+      questions: questions,
+    );
     _emit(
       turn,
       DriverPermissionRequested(
         requestId: requestId,
         toolId: toolUseId,
-        title: title,
-        toolKind: guessToolKind(toolName),
-        rawInput: input == null ? null : jsonEncode(input),
-        reason: description,
-        options: const [
-          PermissionOption(
-            id: 'allow',
-            name: '允许一次',
-            kind: PermissionKind.allowOnce,
-          ),
-          PermissionOption(
-            id: 'deny',
-            name: '拒绝',
-            kind: PermissionKind.rejectOnce,
-          ),
-        ],
+        title: isQuestionTool ? '需要你的回答' : title,
+        toolKind: isQuestionTool ? ToolKind.think : guessToolKind(toolName),
+        rawInput: isQuestionTool || input == null ? null : jsonEncode(input),
+        reason: isQuestionTool ? null : description,
+        questions: questions.isEmpty ? null : questions,
+        options: isQuestionTool
+            ? const []
+            : const [
+                PermissionOption(
+                  id: 'allow',
+                  name: '允许一次',
+                  kind: PermissionKind.allowOnce,
+                ),
+                PermissionOption(
+                  id: 'deny',
+                  name: '拒绝',
+                  kind: PermissionKind.rejectOnce,
+                ),
+              ],
       ),
     );
+  }
+
+  List<PendingQuestion> _parseQuestions(Object? input) {
+    if (input is! Map) return const [];
+    final raw = input['questions'];
+    if (raw is! List) return const [];
+    final result = <PendingQuestion>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final question = item['question'];
+      if (question is! String || question.trim().isEmpty) continue;
+      final options = <QuestionOption>[];
+      final rawOptions = item['options'];
+      if (rawOptions is List) {
+        for (final rawOption in rawOptions) {
+          if (rawOption is Map && rawOption['label'] is String) {
+            final description = rawOption['description'];
+            options.add(
+              QuestionOption(
+                label: rawOption['label'] as String,
+                description: description is String ? description : null,
+              ),
+            );
+          }
+        }
+      }
+      final header = item['header'];
+      result.add(
+        PendingQuestion(
+          header: header is String ? header : '',
+          question: question,
+          multiSelect: item['multiSelect'] == true,
+          options: options,
+          allowsText: true,
+          secret: false,
+        ),
+      );
+    }
+    return result;
   }
 
   void _denyPermission(String requestId, String? note, String fallback) {
@@ -284,8 +334,42 @@ class _ClaudeSession implements AgentSession {
     String requestId,
     PermissionAnswer answer,
   ) async {
-    if (!_pendingPermissions.containsKey(requestId)) return;
-    final input = _pendingPermissions.remove(requestId);
+    final pending = _pendingPermissions.remove(requestId);
+    if (pending == null) return;
+    final answers = answer.answers;
+    if (pending.isQuestionTool && answers != null) {
+      final answerMap = <String, Object?>{};
+      for (final item in answers) {
+        if (item.question < 0 || item.question >= pending.questions.length) {
+          continue;
+        }
+        final question = pending.questions[item.question];
+        final labels = <String>[];
+        for (final choice in item.choices) {
+          if (choice >= 0 && choice < question.options.length) {
+            labels.add(question.options[choice].label);
+          }
+        }
+        final text = item.text?.trim();
+        if (text != null && text.isNotEmpty) labels.add(text);
+        answerMap[question.question] = labels.join(', ');
+      }
+      final updatedInput = pending.input is Map
+          ? Map<String, Object?>.of(
+              (pending.input! as Map).cast<String, Object?>(),
+            )
+          : <String, Object?>{};
+      updatedInput['answers'] = answerMap;
+      _write({
+        'type': 'control_response',
+        'response': {
+          'subtype': 'success',
+          'request_id': requestId,
+          'response': {'behavior': 'allow', 'updatedInput': updatedInput},
+        },
+      });
+      return;
+    }
     if (answer.optionId == 'allow') {
       _write({
         'type': 'control_response',
@@ -294,11 +378,12 @@ class _ClaudeSession implements AgentSession {
           'request_id': requestId,
           'response': {
             'behavior': 'allow',
-            'updatedInput': input ?? const <String, Object?>{},
+            'updatedInput': pending.input ?? const <String, Object?>{},
           },
         },
       });
     } else {
+      _pendingPermissions[requestId] = pending;
       _denyPermission(requestId, answer.note, '用户拒绝了该操作');
     }
   }
@@ -437,4 +522,16 @@ class _ClaudeTurn {
   final StreamController<DriverEvent> controller;
   bool closed = false;
   final Set<String> seenToolIds = {};
+}
+
+class _ClaudePendingPermission {
+  _ClaudePendingPermission({
+    required this.input,
+    required this.isQuestionTool,
+    required this.questions,
+  });
+
+  final Object? input;
+  final bool isQuestionTool;
+  final List<PendingQuestion> questions;
 }

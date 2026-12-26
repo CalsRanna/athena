@@ -208,4 +208,49 @@ void main() {
     expect(text, contains('（行为=allow）'));
     expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
   });
+
+  test('AskUserQuestion turns into structured questions', () async {
+    final directory = await _tempDir();
+    final session = await _claudeDriver().start(cwd: directory.path);
+    addTearDown(session.dispose);
+
+    final events = await session
+        .runTurn(
+          const AgentTurnInput(
+            text: 'ask please',
+            content: [TextUserContent(text: 'ask please')],
+          ),
+        )
+        .map((event) {
+          if (event is DriverPermissionRequested) {
+            expect(event.questions, hasLength(1));
+            expect(event.questions!.single.question, '继续吗？');
+            expect(
+              event.questions!.single.options.map((option) => option.label),
+              ['是', '否'],
+            );
+            unawaited(
+              session.respondPermission(
+                event.requestId,
+                const PermissionAnswer(
+                  answers: [
+                    QuestionAnswer(question: 0, choices: [0]),
+                  ],
+                ),
+              ),
+            );
+          }
+          return event;
+        })
+        .toList()
+        .timeout(const Duration(seconds: 5));
+
+    expect(events.whereType<DriverPermissionRequested>(), hasLength(1));
+    final text = events
+        .whereType<DriverTextDelta>()
+        .map((event) => event.text)
+        .join();
+    expect(text, contains('（回答=是）'));
+    expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
+  });
 }
