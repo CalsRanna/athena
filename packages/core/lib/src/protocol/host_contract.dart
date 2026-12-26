@@ -91,6 +91,15 @@ abstract final class HostMethods {
   static const String botsDelete = 'bots.delete';
   static const String marketplaceList = 'marketplace.list';
   static const String marketplaceInstall = 'marketplace.install';
+
+  // 内置工具：浏览器、设备、computer use。
+  static const String toolsList = 'tools.list';
+  static const String browserNavigate = 'browser.navigate';
+  static const String browserClick = 'browser.click';
+  static const String browserBack = 'browser.back';
+  static const String browserSnapshot = 'browser.snapshot';
+  static const String devicesList = 'devices.list';
+  static const String computerScreenshot = 'computer.screenshot';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

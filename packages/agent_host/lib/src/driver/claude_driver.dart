@@ -16,7 +16,11 @@ class ClaudeDriver implements AgentDriver {
   const ClaudeDriver({
     this.executable = 'claude',
     this.launchPrefix = const [],
+    this.mcpToolScript,
   });
+
+  /// 内置工具 MCP 服务器脚本路径；设置后以 `--mcp-config` 提供给 Claude Code。
+  final String? mcpToolScript;
 
   @override
   final String executable;
@@ -58,6 +62,7 @@ class _ClaudeSession implements AgentSession {
   _ClaudeTurn? _activeTurn;
   bool _disposed = false;
   bool _cancelling = false;
+  String? _mcpConfigPath;
   final Map<String, _ClaudePendingPermission> _pendingPermissions = {};
 
   @override
@@ -65,6 +70,24 @@ class _ClaudeSession implements AgentSession {
 
   Future<void> start() async {
     await Directory(_cwd).create(recursive: true);
+    final script = _driver.mcpToolScript;
+    if (script != null) {
+      final file = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}'
+        'athena-mcp-$pid-${identityHashCode(this)}.json',
+      );
+      await file.writeAsString(
+        jsonEncode({
+          'mcpServers': {
+            'athena': {
+              'command': Platform.resolvedExecutable,
+              'args': ['run', script],
+            },
+          },
+        }),
+      );
+      _mcpConfigPath = file.path;
+    }
     await _spawn();
   }
 
@@ -82,6 +105,7 @@ class _ClaudeSession implements AgentSession {
       '--include-partial-messages',
       '--permission-prompt-tool',
       'stdio',
+      if (_mcpConfigPath != null) ...['--mcp-config', _mcpConfigPath!],
       if (_sessionId != null) ...['--resume', _sessionId!],
     ];
     final process = await Process.start(

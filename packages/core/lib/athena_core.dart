@@ -11,6 +11,7 @@ export 'src/protocol/host_contract.dart';
 export 'src/protocol/json.dart';
 export 'src/protocol/port_rpc.dart';
 export 'src/protocol/routine_contract.dart';
+export 'src/protocol/tools_contract.dart';
 export 'src/protocol/usage_contract.dart';
 export 'src/protocol/workflow_contract.dart';
 export 'src/protocol/workspace_contract.dart';

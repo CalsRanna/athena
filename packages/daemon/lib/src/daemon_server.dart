@@ -8,6 +8,9 @@ import 'package:athena_core/athena_core.dart';
 import 'package:athena_plugin_host/athena_plugin_host.dart';
 
 import 'artifacts.dart';
+import 'native/browser.dart';
+import 'native/computer.dart';
+import 'native/device.dart';
 import 'discovery.dart';
 import 'routines.dart';
 import 'workflows.dart';
@@ -54,12 +57,7 @@ class DaemonServer {
               '${athenaHome()}${Platform.pathSeparator}extensions',
         );
     await registry.load();
-    final resolvedHost =
-        agentHost ??
-        AgentHost(
-          instructionsProvider: registry.promptInstructions,
-          environmentProvider: registry.agentEnvironment,
-        );
+    final resolvedHost = agentHost ?? _createDefaultHost(registry);
     final scheduler =
         routines ??
         RoutineScheduler(host: resolvedHost, storePath: routineStorePath);
@@ -112,6 +110,9 @@ class DaemonServer {
   final WorkflowEngine _workflows;
   final ArtifactStore _artifacts;
   final ExtensionRegistry _extensions;
+  final BrowserSession _browser = BrowserSession();
+  final DeviceTools _deviceTools = DeviceTools();
+  final ComputerTools _computerTools = ComputerTools();
   late final StreamSubscription<HostEvent> _eventsSubscription;
   late final StreamSubscription<WorkflowRun> _workflowSubscription;
   late final StreamSubscription<HttpRequest> _httpSubscription;
@@ -236,6 +237,16 @@ class DaemonServer {
       response = PortErrorResponse(
         id: id,
         error: PortError.fromCode(error.code, error.message),
+      );
+    } on BrowserException catch (error) {
+      response = PortErrorResponse(
+        id: id,
+        error: PortError.fromCode(PortErrorCode.invalidParams, error.message),
+      );
+    } on ComputerException catch (error) {
+      response = PortErrorResponse(
+        id: id,
+        error: PortError.fromCode(PortErrorCode.internal, error.message),
       );
     } on FormatException catch (error) {
       response = PortErrorResponse(
@@ -529,6 +540,53 @@ class DaemonServer {
           MarketplaceInstallParams.fromJson(params),
         );
         return result.toJson();
+      case HostMethods.toolsList:
+        return [
+          const BuiltinToolInfo(
+            id: 'browser',
+            name: '内置浏览器',
+            description: '打开 http/https 页面、提取正文与链接并点击链接。',
+            available: true,
+          ).toJson(),
+          const BuiltinToolInfo(
+            id: 'devices',
+            name: '设备控制',
+            description: '列出并操作 Android / iOS 模拟器设备。',
+            available: true,
+          ).toJson(),
+          BuiltinToolInfo(
+            id: 'computer',
+            name: 'Computer use',
+            description: '截取桌面屏幕截图。',
+            available: _computerTools.available,
+          ).toJson(),
+          const BuiltinToolInfo(
+            id: 'remote-desktop',
+            name: 'Remote Desktop',
+            description: '通过远程通道访问其他计算机（随 M8 远程能力提供）。',
+            available: false,
+          ).toJson(),
+        ];
+      case HostMethods.browserNavigate:
+        return _browser
+            .navigate(BrowserNavigateParams.fromJson(params).url)
+            .then((page) => page.toJson());
+      case HostMethods.browserClick:
+        return _browser
+            .click(BrowserClickParams.fromJson(params).target)
+            .then((page) => page.toJson());
+      case HostMethods.browserBack:
+        return _browser.back().toJson();
+      case HostMethods.browserSnapshot:
+        return _browser.snapshot().toJson();
+      case HostMethods.devicesList:
+        return _deviceTools.listDevices().then(
+          (devices) => devices.map((device) => device.toJson()).toList(),
+        );
+      case HostMethods.computerScreenshot:
+        return _computerTools.screenshot().then(
+          (path) => ComputerScreenshotResult(path: path).toJson(),
+        );
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:
@@ -565,6 +623,7 @@ class DaemonServer {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _browser.dispose();
     await _routines.close();
     await _workflows.close();
     await _workflowSubscription.cancel();
@@ -588,4 +647,37 @@ String generateDaemonToken() {
   final random = Random.secure();
   final bytes = List<int>.generate(24, (_) => random.nextInt(256));
   return base64Url.encode(bytes).replaceAll('=', '');
+}
+
+AgentHost _createDefaultHost(ExtensionRegistry registry) {
+  final script = _findNativeMcpScript();
+  return AgentHost(
+    instructionsProvider: registry.promptInstructions,
+    environmentProvider: registry.agentEnvironment,
+    drivers: script == null
+        ? null
+        : {'claude-code': ClaudeDriver(mcpToolScript: script)},
+  );
+}
+
+String? _findNativeMcpScript() {
+  final starts = <Directory>[
+    Directory.current,
+    File(Platform.script.toFilePath()).parent,
+  ];
+  for (final start in starts) {
+    var dir = start;
+    for (var depth = 0; depth < 8; depth++) {
+      final candidate = File(
+        '${dir.path}${Platform.pathSeparator}packages'
+        '${Platform.pathSeparator}daemon${Platform.pathSeparator}bin'
+        '${Platform.pathSeparator}athena_mcp.dart',
+      );
+      if (candidate.existsSync()) return candidate.path;
+      final parent = dir.parent;
+      if (parent.path == dir.path) break;
+      dir = parent;
+    }
+  }
+  return null;
 }
