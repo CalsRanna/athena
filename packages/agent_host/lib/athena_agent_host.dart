@@ -2,3 +2,5 @@
 ///
 /// 对应 Kettu 的 `src/agent-host`：驱动本机编码 Agent CLI，维护会话与线程模型。
 library;
+
+export 'src/agent_host.dart';

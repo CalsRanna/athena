@@ -1,0 +1,603 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:athena_core/athena_core.dart';
+import 'package:athena_fake_agent/athena_fake_agent.dart';
+
+/// agent host 方法失败时抛出的错误，daemon 会将其映射为 `PortErrorResponse`。
+class HostException implements Exception {
+  const HostException(this.code, this.message);
+
+  final PortErrorCode code;
+  final String message;
+
+  @override
+  String toString() => 'HostException(${code.wireName}): $message';
+}
+
+/// M0 阶段的 agent host：内存会话 + 假 Agent 驱动。
+///
+/// 目前只驱动 [FakeAgent]，真实 Agent 协议驱动在 M1 接入。
+class AgentHost {
+  // ignore: prefer_initializing_formals
+  AgentHost({FakeAgent fakeAgent = const FakeAgent(), int Function()? now})
+    : _fakeAgent = fakeAgent,
+      _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final FakeAgent _fakeAgent;
+  final int Function() _now;
+  final String _epoch =
+      'epoch-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+  final StreamController<HostEvent> _events =
+      StreamController<HostEvent>.broadcast();
+  final Map<String, _SessionState> _sessions = {};
+  int _nextSessionNumber = 0;
+  bool _closed = false;
+
+  /// 推送给客户端的事件流；每个连接都可以订阅。
+  Stream<HostEvent> get events => _events.stream;
+
+  String get epoch => _epoch;
+
+  List<SessionSummary> listSessions({
+    String? projectPath,
+    bool excludeArchived = false,
+  }) => [
+    for (final session in _sessions.values)
+      if ((projectPath == null || session.projectPath == projectPath) &&
+          (!excludeArchived || session.archivedAt == null))
+        _summaryOf(session),
+  ];
+
+  /// 创建会话；带 [SessionsCreateParams.prompt] 时随后启动首回合。
+  SessionSummary createSession(SessionsCreateParams params) {
+    final id = 's${++_nextSessionNumber}';
+    final now = _now();
+    final session = _SessionState(
+      id: id,
+      agentId: params.agentId,
+      projectPath: params.projectPath ?? _scratchPath(id),
+      scratch: params.projectPath == null,
+      title: params.title,
+      status: SessionStatus.ready,
+      attention: SessionAttention.none,
+      permissionCount: 0,
+      createdAt: now,
+      updatedAt: now,
+      parentId: params.parentId,
+      origin: SessionOrigin.user,
+    );
+    _sessions[id] = session;
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+
+    final prompt = params.prompt;
+    if (prompt != null && prompt.isNotEmpty) {
+      scheduleMicrotask(() {
+        if (!_closed && _sessions[id] == session && session.turn == null) {
+          _startTurn(session, prompt);
+        }
+      });
+    }
+    return _summaryOf(session);
+  }
+
+  SessionSnapshot openSession(String sessionId) {
+    final session = _requireSession(sessionId);
+    return SessionSnapshot(
+      session: _viewOf(session),
+      entries: List<ThreadEntry>.unmodifiable(session.entries),
+      seq: session.seq,
+      epoch: _epoch,
+      hostNow: _now(),
+      older: null,
+      plan: _latestPlan(session),
+    );
+  }
+
+  SessionSnapshot snapshot(String sessionId, {int? from}) {
+    final snapshot = openSession(sessionId);
+    if (from == null) return snapshot;
+    final entries = snapshot.entries
+        .skip(from.clamp(0, snapshot.entries.length))
+        .toList(growable: false);
+    return SessionSnapshot(
+      session: snapshot.session,
+      entries: entries,
+      seq: snapshot.seq,
+      epoch: snapshot.epoch,
+      hostNow: snapshot.hostNow,
+      older: snapshot.older,
+      plan: snapshot.plan,
+    );
+  }
+
+  /// 打开会话；M0 阶段事件广播给所有连接，不区分订阅者。
+  void watch(String sessionId) {
+    _requireSession(sessionId);
+  }
+
+  /// 取消关注；M0 阶段为空操作。
+  void unwatch(String sessionId) {
+    _requireSession(sessionId);
+  }
+
+  /// 向会话发送一条消息，启动新回合。
+  void prompt(String sessionId, List<UserContent> content) {
+    final session = _requireSession(sessionId);
+    if (session.turn != null) {
+      throw const HostException(
+        PortErrorCode.busy,
+        'A turn is already running',
+      );
+    }
+    _startTurn(session, content);
+  }
+
+  /// 停止当前回合。
+  void cancel(String sessionId) {
+    final session = _requireSession(sessionId);
+    final turn = session.turn;
+    if (turn == null) return;
+    _completeTurn(session, turn, StopReason.cancelled);
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    for (final session in _sessions.values) {
+      final turn = session.turn;
+      if (turn != null) {
+        session.turn = null;
+        await turn.subscription?.cancel();
+      }
+    }
+    await _events.close();
+  }
+
+  _SessionState _requireSession(String sessionId) {
+    final session = _sessions[sessionId];
+    if (session == null) {
+      throw HostException(
+        PortErrorCode.notFound,
+        'No such session: $sessionId',
+      );
+    }
+    return session;
+  }
+
+  String _scratchPath(String id) =>
+      '${Directory.systemTemp.path}${Platform.pathSeparator}'
+      'athena-scratch-$id';
+
+  void _startTurn(_SessionState session, List<UserContent> content) {
+    final now = _now();
+    final title = session.title ?? _deriveTitle(content);
+    session
+      ..title = title
+      ..status = SessionStatus.running
+      ..attention = SessionAttention.none
+      ..turnStartedAt = now
+      ..turnStartUsed = null
+      ..updatedAt = now;
+
+    final userEntry = UserEntry(
+      id: session.nextEntryId(),
+      content: content,
+      at: now,
+    );
+    session.entries.add(userEntry);
+
+    _emitPatchBatch(session, [
+      EntryAddPatch(entry: userEntry),
+      SessionUpdatePatch(
+        changes: {
+          'status': session.status.wireName,
+          'title': title,
+          'attention': session.attention.wireName,
+          'turnStartedAt': now,
+          'turnStartUsed': null,
+          'updatedAt': now,
+        },
+      ),
+    ]);
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+
+    final turn = _TurnState(session: session);
+    session.turn = turn;
+    turn.subscription = _fakeAgent
+        .runTurn(_promptText(content))
+        .listen(
+          (event) => _handleFakeEvent(session, turn, event),
+          onError: (Object _) =>
+              _completeTurn(session, turn, StopReason.cancelled),
+          onDone: () {
+            if (!turn.finished) {
+              _completeTurn(session, turn, StopReason.endTurn);
+            }
+          },
+        );
+  }
+
+  void _handleFakeEvent(
+    _SessionState session,
+    _TurnState turn,
+    FakeAgentEvent event,
+  ) {
+    if (turn.finished) return;
+    switch (event) {
+      case FakeThoughtDelta(:final text):
+        _appendThought(session, turn, text);
+      case FakeToolStarted(
+        :final id,
+        :final title,
+        :final toolKind,
+        :final rawInput,
+      ):
+        _finishThought(session, turn);
+        _startTool(session, turn, id, title, toolKind, rawInput);
+      case FakeToolCompleted(:final id, :final markdown):
+        _completeTool(session, turn, id, markdown);
+      case FakeTextDelta(:final text):
+        _finishThought(session, turn);
+        _appendAgentText(session, turn, text);
+      case FakeTurnEnded(:final stopReason):
+        _completeTurn(session, turn, stopReason);
+    }
+  }
+
+  void _appendThought(_SessionState session, _TurnState turn, String delta) {
+    final id = turn.thoughtEntryId;
+    if (id == null) {
+      final entry = ThoughtEntry(
+        id: session.nextEntryId(),
+        markdown: delta,
+        streaming: true,
+      );
+      turn.thoughtEntryId = entry.id;
+      session.entries.add(entry);
+      _emitPatchBatch(session, [EntryAddPatch(entry: entry)]);
+      return;
+    }
+    final index = _entryIndex(session, id);
+    final previous = session.entries[index] as ThoughtEntry;
+    session.entries[index] = ThoughtEntry(
+      id: previous.id,
+      markdown: previous.markdown + delta,
+      streaming: previous.streaming,
+      durationMs: previous.durationMs,
+    );
+    _emitPatchBatch(session, [EntryAppendTextPatch(id: id, text: delta)]);
+  }
+
+  void _finishThought(_SessionState session, _TurnState turn) {
+    final id = turn.thoughtEntryId;
+    if (id == null) return;
+    final index = _entryIndex(session, id);
+    final previous = session.entries[index] as ThoughtEntry;
+    if (!previous.streaming) return;
+    final durationMs = turn.elapsedMs;
+    session.entries[index] = ThoughtEntry(
+      id: previous.id,
+      markdown: previous.markdown,
+      streaming: false,
+      durationMs: durationMs,
+    );
+    _emitPatchBatch(session, [
+      EntryUpdatePatch(
+        id: id,
+        changes: {'streaming': false, 'durationMs': durationMs},
+      ),
+    ]);
+  }
+
+  void _startTool(
+    _SessionState session,
+    _TurnState turn,
+    String fakeId,
+    String title,
+    ToolKind toolKind,
+    String rawInput,
+  ) {
+    final id = session.nextEntryId();
+    turn.toolEntryIds[fakeId] = id;
+    const pending = ToolStatus.pending;
+    final pendingEntry = ToolEntry(
+      id: id,
+      title: title,
+      toolKind: toolKind,
+      status: pending,
+      content: const [],
+      locations: const [],
+      permission: null,
+      permissionResult: null,
+      rawInput: rawInput,
+    );
+    final runningEntry = ToolEntry(
+      id: id,
+      title: title,
+      toolKind: toolKind,
+      status: ToolStatus.inProgress,
+      content: const [],
+      locations: const [],
+      permission: null,
+      permissionResult: null,
+      rawInput: rawInput,
+    );
+    session.entries.add(runningEntry);
+    _emitPatchBatch(session, [
+      EntryAddPatch(entry: pendingEntry),
+      EntryUpdatePatch(
+        id: id,
+        changes: {'status': ToolStatus.inProgress.wireName},
+      ),
+    ]);
+  }
+
+  void _completeTool(
+    _SessionState session,
+    _TurnState turn,
+    String fakeId,
+    String markdown,
+  ) {
+    final id = turn.toolEntryIds[fakeId];
+    if (id == null) return;
+    final index = _entryIndex(session, id);
+    final previous = session.entries[index] as ToolEntry;
+    final content = <ToolContent>[MarkdownToolContent(markdown: markdown)];
+    session.entries[index] = ToolEntry(
+      id: previous.id,
+      title: previous.title,
+      toolKind: previous.toolKind,
+      status: ToolStatus.completed,
+      content: content,
+      locations: previous.locations,
+      permission: previous.permission,
+      permissionResult: previous.permissionResult,
+      rawInput: previous.rawInput,
+      description: previous.description,
+      label: previous.label,
+      question: previous.question,
+      questionEnd: previous.questionEnd,
+      planVersion: previous.planVersion,
+      undone: previous.undone,
+    );
+    _emitPatchBatch(session, [
+      EntryUpdatePatch(
+        id: id,
+        changes: {
+          'status': ToolStatus.completed.wireName,
+          'content': content.map((item) => item.toJson()).toList(),
+        },
+      ),
+    ]);
+  }
+
+  void _appendAgentText(_SessionState session, _TurnState turn, String delta) {
+    final id = turn.agentEntryId;
+    if (id == null) {
+      final entry = AgentEntry(
+        id: session.nextEntryId(),
+        markdown: delta,
+        attachments: const [],
+        streaming: true,
+      );
+      turn.agentEntryId = entry.id;
+      session.entries.add(entry);
+      _emitPatchBatch(session, [EntryAddPatch(entry: entry)]);
+      return;
+    }
+    final index = _entryIndex(session, id);
+    final previous = session.entries[index] as AgentEntry;
+    session.entries[index] = AgentEntry(
+      id: previous.id,
+      markdown: previous.markdown + delta,
+      attachments: previous.attachments,
+      streaming: previous.streaming,
+      at: previous.at,
+      proactive: previous.proactive,
+    );
+    _emitPatchBatch(session, [EntryAppendTextPatch(id: id, text: delta)]);
+  }
+
+  void _finishAgent(_SessionState session, _TurnState turn) {
+    final id = turn.agentEntryId;
+    if (id == null) return;
+    final index = _entryIndex(session, id);
+    final previous = session.entries[index] as AgentEntry;
+    if (!previous.streaming) return;
+    session.entries[index] = AgentEntry(
+      id: previous.id,
+      markdown: previous.markdown,
+      attachments: previous.attachments,
+      streaming: false,
+      at: previous.at,
+      proactive: previous.proactive,
+    );
+    _emitPatchBatch(session, [
+      EntryUpdatePatch(id: id, changes: {'streaming': false}),
+    ]);
+  }
+
+  void _completeTurn(
+    _SessionState session,
+    _TurnState turn,
+    StopReason reason,
+  ) {
+    if (turn.finished) return;
+    turn.finished = true;
+
+    _finishThought(session, turn);
+    _finishAgent(session, turn);
+
+    final now = _now();
+    final endEntry = TurnEndEntry(
+      id: session.nextEntryId(),
+      stopReason: reason,
+      durationMs: turn.elapsedMs,
+    );
+    session.entries.add(endEntry);
+    session
+      ..status = SessionStatus.ready
+      ..turnStartedAt = null
+      ..turnStartUsed = null
+      ..updatedAt = now
+      ..turn = null;
+
+    _emitPatchBatch(session, [
+      EntryAddPatch(entry: endEntry),
+      SessionUpdatePatch(
+        changes: {
+          'status': session.status.wireName,
+          'turnStartedAt': null,
+          'turnStartUsed': null,
+          'updatedAt': now,
+        },
+      ),
+    ]);
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+    unawaited(turn.subscription?.cancel());
+  }
+
+  int _entryIndex(_SessionState session, String entryId) {
+    final index = session.entries.indexWhere((entry) => entry.id == entryId);
+    if (index < 0) {
+      throw HostException(
+        PortErrorCode.internal,
+        'Patch targets unknown entry: $entryId',
+      );
+    }
+    return index;
+  }
+
+  void _emitPatchBatch(_SessionState session, List<Patch> patches) {
+    if (_closed) return;
+    session.seq += 1;
+    _emitEvent(
+      SessionPatchesEvent(
+        batch: PatchBatch(
+          sessionId: session.id,
+          seq: session.seq,
+          epoch: _epoch,
+          patches: patches,
+        ),
+      ),
+    );
+  }
+
+  void _emitEvent(HostEvent event) {
+    if (_closed) return;
+    _events.add(event);
+  }
+
+  SessionSummary _summaryOf(_SessionState session) => SessionSummary(
+    id: session.id,
+    agentId: session.agentId,
+    projectPath: session.projectPath,
+    scratch: session.scratch,
+    title: session.title,
+    status: session.status,
+    attention: session.attention,
+    permissionCount: session.permissionCount,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    parentId: session.parentId,
+    origin: session.origin,
+    description: null,
+    missing: false,
+    branch: null,
+    pinnedAt: null,
+    archivedAt: null,
+    acpSessionId: session.acpSessionId,
+    model: null,
+  );
+
+  SessionView _viewOf(_SessionState session) => SessionView(
+    id: session.id,
+    agentId: session.agentId,
+    projectPath: session.projectPath,
+    acpSessionId: session.acpSessionId,
+    status: session.status,
+    title: session.title,
+    error: session.error == null ? null : SessionError(message: session.error!),
+    turnStartedAt: session.turnStartedAt,
+    turnStartUsed: session.turnStartUsed,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    parentId: session.parentId,
+    origin: session.origin,
+    queuePaused: false,
+  );
+
+  PlanEntry? _latestPlan(_SessionState session) {
+    for (final entry in session.entries.reversed) {
+      if (entry is PlanEntry) return entry;
+    }
+    return null;
+  }
+
+  String _promptText(List<UserContent> content) =>
+      content.whereType<TextUserContent>().map((item) => item.text).join('\n');
+
+  String _deriveTitle(List<UserContent> content) {
+    final text = _promptText(content).trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (text.isEmpty) return 'New session';
+    const maxLength = 40;
+    return text.length <= maxLength ? text : '${text.substring(0, maxLength)}…';
+  }
+}
+
+class _SessionState {
+  _SessionState({
+    required this.id,
+    required this.agentId,
+    required this.projectPath,
+    required this.scratch,
+    required this.title,
+    required this.status,
+    required this.attention,
+    required this.permissionCount,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.parentId,
+    required this.origin,
+  });
+
+  final String id;
+  final String agentId;
+  final String projectPath;
+  final bool scratch;
+  String? title;
+  SessionStatus status;
+  SessionAttention attention;
+  int permissionCount;
+  final int createdAt;
+  int updatedAt;
+  final String? parentId;
+  final SessionOrigin origin;
+  String? error;
+  String? acpSessionId;
+  int? archivedAt;
+  int? turnStartedAt;
+  double? turnStartUsed;
+
+  final List<ThreadEntry> entries = [];
+  int seq = 0;
+  int _entryNumber = 0;
+  _TurnState? turn;
+
+  String nextEntryId() => 'e${++_entryNumber}';
+}
+
+class _TurnState {
+  _TurnState({required this.session});
+
+  final _SessionState session;
+  final Stopwatch _stopwatch = Stopwatch()..start();
+  StreamSubscription<FakeAgentEvent>? subscription;
+  bool finished = false;
+  String? thoughtEntryId;
+  String? agentEntryId;
+  final Map<String, String> toolEntryIds = {};
+
+  int get elapsedMs => _stopwatch.elapsedMilliseconds;
+}

@@ -10,6 +10,8 @@ environment:
 dependencies:
   athena_core:
     path: ../core
+  athena_fake_agent:
+    path: ../../tools/fake_agent
 
 dev_dependencies:
   lints: ^6.0.0
