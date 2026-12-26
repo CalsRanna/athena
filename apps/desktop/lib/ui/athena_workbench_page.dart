@@ -2281,14 +2281,26 @@ TextField _panelTextField(
   );
 }
 
-String _routineScheduleLabel(RoutineSchedule schedule) =>
-    switch (schedule.kind) {
-      RoutineScheduleKind.once => '一次性 ${schedule.at ?? ''}',
-      RoutineScheduleKind.every => '每隔 ${schedule.minutes ?? 0} 分钟',
-      RoutineScheduleKind.weekly =>
-        '每周 ${(schedule.days ?? const []).map(_weekdayLabel).join('、')} '
-            '${schedule.time ?? ''}',
-    };
+String _routineScheduleLabel(
+  BuildContext context,
+  RoutineSchedule schedule,
+) => switch (schedule.kind) {
+  RoutineScheduleKind.once => l10n(
+    context,
+    '一次性 ${schedule.at ?? ''}',
+    'Once ${schedule.at ?? ''}',
+  ),
+  RoutineScheduleKind.every => l10n(
+    context,
+    '每隔 ${schedule.minutes ?? 0} 分钟',
+    'Every ${schedule.minutes ?? 0} min',
+  ),
+  RoutineScheduleKind.weekly => l10n(
+    context,
+    '每周 ${(schedule.days ?? const []).map(_weekdayLabel).join('、')} ${schedule.time ?? ''}',
+    'Weekly ${(schedule.days ?? const []).map((d) => '${d + 1}').join(',')} ${schedule.time ?? ''}',
+  ),
+};
 
 String _weekdayLabel(int day) =>
     const ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day.clamp(0, 6)];
@@ -2447,7 +2459,7 @@ class _RoutinesPanelState extends State<_RoutinesPanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      '定时任务',
+                      l10n(context, '定时任务', 'Routines'),
                       style: AthenaTextStyles.bodyStrong.copyWith(
                         color: colors.textPrimary,
                       ),
@@ -2455,16 +2467,16 @@ class _RoutinesPanelState extends State<_RoutinesPanel> {
                   ),
                   _ActionButton(
                     key: const ValueKey('routines-refresh'),
-                    label: '刷新',
+                    label: l10n(context, '刷新', 'Refresh'),
                     onTap: () => unawaited(_refresh()),
                   ),
                 ],
               ),
               const SizedBox(height: AthenaSpacing.sm),
               if (_loading && _routines.isEmpty)
-                const _PanelHint(text: '正在读取…')
+                _PanelHint(text: l10n(context, '正在读取…', 'Loading…'))
               else if (_routines.isEmpty)
-                const _PanelHint(text: '还没有定时任务')
+                _PanelHint(text: l10n(context, '还没有定时任务', 'No routines yet'))
               else
                 for (final routine in _routines)
                   _RoutineCard(
@@ -2492,7 +2504,7 @@ class _RoutinesPanelState extends State<_RoutinesPanel> {
                   ),
               const SizedBox(height: AthenaSpacing.lg),
               Text(
-                '新建任务',
+                l10n(context, '新建任务', 'New routine'),
                 style: AthenaTextStyles.bodyStrong.copyWith(
                   color: colors.textPrimary,
                 ),
@@ -2502,14 +2514,18 @@ class _RoutinesPanelState extends State<_RoutinesPanel> {
                 context,
                 key: const ValueKey('routine-name'),
                 controller: _name,
-                hint: '任务名称',
+                hint: l10n(context, '任务名称', 'Routine name'),
               ),
               const SizedBox(height: AthenaSpacing.xs),
               _panelTextField(
                 context,
                 key: const ValueKey('routine-prompt'),
                 controller: _prompt,
-                hint: '每次运行时发送给 Agent 的提示词',
+                hint: l10n(
+                  context,
+                  '每次运行时发送给 Agent 的提示词',
+                  'Prompt sent to the agent on each run',
+                ),
                 minLines: 2,
                 maxLines: 4,
               ),
@@ -2518,7 +2534,7 @@ class _RoutinesPanelState extends State<_RoutinesPanel> {
                 context,
                 key: const ValueKey('routine-minutes'),
                 controller: _minutes,
-                hint: '间隔分钟（5–720）',
+                hint: l10n(context, '间隔分钟（5–720）', 'Interval minutes (5–720)'),
               ),
               if (agents.isNotEmpty) ...[
                 const SizedBox(height: AthenaSpacing.sm),
@@ -2540,7 +2556,9 @@ class _RoutinesPanelState extends State<_RoutinesPanel> {
                 alignment: Alignment.centerRight,
                 child: _ActionButton(
                   key: const ValueKey('routine-create'),
-                  label: _busy ? '保存中…' : '创建任务',
+                  label: _busy
+                      ? l10n(context, '保存中…', 'Saving…')
+                      : l10n(context, '创建任务', 'Create routine'),
                   primary: true,
                   onTap: () => unawaited(_create()),
                 ),
@@ -2600,7 +2618,9 @@ class _RoutineCard extends StatelessWidget {
                 ),
               ),
               Text(
-                routine.enabled ? '已启用' : '已停用',
+                routine.enabled
+                    ? l10n(context, '已启用', 'Enabled')
+                    : l10n(context, '已停用', 'Disabled'),
                 style: AthenaTextStyles.caption.copyWith(
                   color: routine.enabled ? colors.success : colors.textTertiary,
                 ),
@@ -2609,7 +2629,11 @@ class _RoutineCard extends StatelessWidget {
           ),
           const SizedBox(height: AthenaSpacing.xs),
           Text(
-            '计划：${_routineScheduleLabel(routine.schedule)}',
+            l10n(
+              context,
+              '计划：${_routineScheduleLabel(context, routine.schedule)}',
+              'Schedule: ${_routineScheduleLabel(context, routine.schedule)}',
+            ),
             style: AthenaTextStyles.caption.copyWith(
               color: colors.textSecondary,
             ),
@@ -2637,18 +2661,20 @@ class _RoutineCard extends StatelessWidget {
             children: [
               _ActionButton(
                 key: ValueKey('routine-toggle-${routine.id}'),
-                label: routine.enabled ? '停用' : '启用',
+                label: routine.enabled
+                    ? l10n(context, '停用', 'Disable')
+                    : l10n(context, '启用', 'Enable'),
                 onTap: busy ? () {} : onToggle,
               ),
               _ActionButton(
                 key: ValueKey('routine-run-${routine.id}'),
-                label: '立即运行',
+                label: l10n(context, '立即运行', 'Run now'),
                 primary: true,
                 onTap: busy ? () {} : onRun,
               ),
               _ActionButton(
                 key: ValueKey('routine-delete-${routine.id}'),
-                label: '删除',
+                label: l10n(context, '删除', 'Delete'),
                 onTap: busy ? () {} : onDelete,
               ),
             ],
@@ -2659,12 +2685,19 @@ class _RoutineCard extends StatelessWidget {
   }
 }
 
-String _workflowRunStatusLabel(WorkflowRunStatus status) => switch (status) {
-  WorkflowRunStatus.running => '运行中',
-  WorkflowRunStatus.waitingReview => '等待审核',
-  WorkflowRunStatus.completed => '已完成',
-  WorkflowRunStatus.failed => '失败',
-  WorkflowRunStatus.cancelled => '已取消',
+String _workflowRunStatusLabel(
+  BuildContext context,
+  WorkflowRunStatus status,
+) => switch (status) {
+  WorkflowRunStatus.running => l10n(context, '运行中', 'Running'),
+  WorkflowRunStatus.waitingReview => l10n(
+    context,
+    '等待审核',
+    'Waiting for review',
+  ),
+  WorkflowRunStatus.completed => l10n(context, '已完成', 'Completed'),
+  WorkflowRunStatus.failed => l10n(context, '失败', 'Failed'),
+  WorkflowRunStatus.cancelled => l10n(context, '已取消', 'Cancelled'),
 };
 
 Color _workflowRunStatusColor(BuildContext context, WorkflowRunStatus status) {
@@ -2947,7 +2980,7 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      '工作流',
+                      l10n(context, '工作流', 'Workflows'),
                       style: AthenaTextStyles.bodyStrong.copyWith(
                         color: colors.textPrimary,
                       ),
@@ -2955,16 +2988,16 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
                   ),
                   _ActionButton(
                     key: const ValueKey('workflows-refresh'),
-                    label: '刷新',
+                    label: l10n(context, '刷新', 'Refresh'),
                     onTap: () => unawaited(_refresh()),
                   ),
                 ],
               ),
               const SizedBox(height: AthenaSpacing.sm),
               if (_loading && _definitions.isEmpty && runs.isEmpty)
-                const _PanelHint(text: '正在读取…')
+                _PanelHint(text: l10n(context, '正在读取…', 'Loading…'))
               else if (_definitions.isEmpty && runs.isEmpty)
-                const _PanelHint(text: '还没有工作流')
+                _PanelHint(text: l10n(context, '还没有工作流', 'No workflows yet'))
               else ...[
                 for (final definition in _definitions)
                   _WorkflowCard(
@@ -2986,7 +3019,7 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
               if (runs.isNotEmpty) ...[
                 const SizedBox(height: AthenaSpacing.md),
                 Text(
-                  '运行记录',
+                  l10n(context, '运行记录', 'Run history'),
                   style: AthenaTextStyles.bodyStrong.copyWith(
                     color: colors.textPrimary,
                   ),
@@ -3019,7 +3052,7 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
               ],
               const SizedBox(height: AthenaSpacing.lg),
               Text(
-                '新建工作流',
+                l10n(context, '新建工作流', 'New workflow'),
                 style: AthenaTextStyles.bodyStrong.copyWith(
                   color: colors.textPrimary,
                 ),
@@ -3029,7 +3062,7 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
                 context,
                 key: const ValueKey('workflow-name'),
                 controller: _name,
-                hint: '工作流名称',
+                hint: l10n(context, '工作流名称', 'Workflow name'),
               ),
               const SizedBox(height: AthenaSpacing.sm),
               for (var index = 0; index < _drafts.length; index++)
@@ -3038,7 +3071,7 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
                 alignment: Alignment.centerLeft,
                 child: _ActionButton(
                   key: const ValueKey('workflow-add-step'),
-                  label: '+ 添加步骤',
+                  label: l10n(context, '+ 添加步骤', '+ Add step'),
                   onTap: _addStep,
                 ),
               ),
@@ -3062,7 +3095,9 @@ class _WorkflowsPanelState extends State<_WorkflowsPanel> {
                 alignment: Alignment.centerRight,
                 child: _ActionButton(
                   key: const ValueKey('workflow-create'),
-                  label: _busy ? '保存中…' : '创建工作流',
+                  label: _busy
+                      ? l10n(context, '保存中…', 'Saving…')
+                      : l10n(context, '创建工作流', 'Create workflow'),
                   primary: true,
                   onTap: () => unawaited(_create()),
                 ),
@@ -3156,14 +3191,14 @@ class _WorkflowCard extends StatelessWidget {
             children: [
               _ActionButton(
                 key: ValueKey('workflow-run-${definition.id}'),
-                label: '运行',
+                label: l10n(context, '运行', 'Run'),
                 primary: true,
                 onTap: busy ? () {} : onRun,
               ),
               const SizedBox(width: AthenaSpacing.xs),
               _ActionButton(
                 key: ValueKey('workflow-delete-${definition.id}'),
-                label: '删除',
+                label: l10n(context, '删除', 'Delete'),
                 onTap: busy ? () {} : onDelete,
               ),
             ],
@@ -3220,7 +3255,7 @@ class _WorkflowStepBox extends StatelessWidget {
                 ),
               ),
               child: Text(
-                '人工审核',
+                l10n(context, '人工审核', 'Review'),
                 style: AthenaTextStyles.caption.copyWith(
                   color: colors.attention,
                 ),
@@ -3276,7 +3311,7 @@ class _WorkflowRunCard extends StatelessWidget {
                 ),
               ),
               Text(
-                _workflowRunStatusLabel(run.status),
+                _workflowRunStatusLabel(context, run.status),
                 style: AthenaTextStyles.caption.copyWith(
                   color: _workflowRunStatusColor(context, run.status),
                 ),
@@ -3308,7 +3343,7 @@ class _WorkflowRunCard extends StatelessWidget {
                       key: ValueKey(
                         'workflow-open-session-${run.id}-${step.stepId}',
                       ),
-                      label: '打开会话',
+                      label: l10n(context, '打开会话', 'Open session'),
                       onTap: () => onOpenSession(step.sessionId!),
                     ),
                 ],
@@ -3327,14 +3362,14 @@ class _WorkflowRunCard extends StatelessWidget {
               children: [
                 _ActionButton(
                   key: ValueKey('workflow-approve-${run.id}'),
-                  label: '审核通过',
+                  label: l10n(context, '审核通过', 'Approve'),
                   primary: true,
                   onTap: busy ? () {} : onApprove,
                 ),
                 const SizedBox(width: AthenaSpacing.xs),
                 _ActionButton(
                   key: ValueKey('workflow-reject-${run.id}'),
-                  label: '驳回',
+                  label: l10n(context, '驳回', 'Reject'),
                   onTap: busy ? () {} : onReject,
                 ),
               ],
@@ -3406,7 +3441,7 @@ class _UsagePanelState extends State<_UsagePanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      '用量与费用',
+                      l10n(context, '用量与费用', 'Usage & cost'),
                       style: AthenaTextStyles.bodyStrong.copyWith(
                         color: colors.textPrimary,
                       ),
@@ -3414,34 +3449,55 @@ class _UsagePanelState extends State<_UsagePanel> {
                   ),
                   _ActionButton(
                     key: const ValueKey('usage-refresh'),
-                    label: '刷新',
+                    label: l10n(context, '刷新', 'Refresh'),
                     onTap: () => unawaited(_refresh()),
                   ),
                 ],
               ),
               const SizedBox(height: AthenaSpacing.sm),
               if (_loading && summary == null)
-                const _PanelHint(text: '正在读取…')
+                _PanelHint(text: l10n(context, '正在读取…', 'Loading…'))
               else if (summary == null)
-                const _PanelHint(text: '暂无用量数据')
+                _PanelHint(text: l10n(context, '暂无用量数据', 'No usage data yet'))
               else ...[
-                _UsageRow(label: '会话数', value: '${summary.sessionCount}'),
-                _UsageRow(label: '回合数', value: '${summary.turnCount}'),
-                _UsageRow(label: '工具调用', value: '${summary.toolCount}'),
-                _UsageRow(label: '输入 tokens', value: '${summary.inputTokens}'),
-                _UsageRow(label: '输出 tokens', value: '${summary.outputTokens}'),
-                _UsageRow(label: '缓存读取', value: '${summary.cacheReadTokens}'),
-                _UsageRow(label: '缓存写入', value: '${summary.cacheWriteTokens}'),
                 _UsageRow(
-                  label: '费用',
+                  label: l10n(context, '会话数', 'Sessions'),
+                  value: '${summary.sessionCount}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '回合数', 'Turns'),
+                  value: '${summary.turnCount}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '工具调用', 'Tool calls'),
+                  value: '${summary.toolCount}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '输入 tokens', 'Input tokens'),
+                  value: '${summary.inputTokens}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '输出 tokens', 'Output tokens'),
+                  value: '${summary.outputTokens}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '缓存读取', 'Cache read'),
+                  value: '${summary.cacheReadTokens}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '缓存写入', 'Cache write'),
+                  value: '${summary.cacheWriteTokens}',
+                ),
+                _UsageRow(
+                  label: l10n(context, '费用', 'Cost'),
                   value: summary.costUsd == null
-                      ? '暂无计费数据'
+                      ? l10n(context, '暂无计费数据', 'No pricing data')
                       : '\$${summary.costUsd!.toStringAsFixed(4)}',
                 ),
                 if (summary.models.isNotEmpty) ...[
                   const SizedBox(height: AthenaSpacing.md),
                   Text(
-                    '按模型',
+                    l10n(context, '按模型', 'By model'),
                     style: AthenaTextStyles.bodyStrong.copyWith(
                       color: colors.textPrimary,
                     ),
@@ -3470,17 +3526,28 @@ class _UsagePanelState extends State<_UsagePanel> {
                           ),
                           const SizedBox(height: AthenaSpacing.xs),
                           Text(
-                            '输入 ${model.inputTokens} · 输出 ${model.outputTokens}',
+                            l10n(
+                              context,
+                              '输入 ${model.inputTokens} · 输出 ${model.outputTokens}',
+                              'Input ${model.inputTokens} · Output ${model.outputTokens}',
+                            ),
                             style: caption,
                           ),
                           Text(
-                            '缓存读 ${model.cacheReadTokens} · 写 '
-                            '${model.cacheWriteTokens}',
+                            l10n(
+                              context,
+                              '缓存读 ${model.cacheReadTokens} · 写 ${model.cacheWriteTokens}',
+                              'Cache read ${model.cacheReadTokens} · write ${model.cacheWriteTokens}',
+                            ),
                             style: caption,
                           ),
                           if (model.costUsd != null)
                             Text(
-                              '费用 \$${model.costUsd!.toStringAsFixed(4)}',
+                              l10n(
+                                context,
+                                '费用 \$${model.costUsd!.toStringAsFixed(4)}',
+                                'Cost \$${model.costUsd!.toStringAsFixed(4)}',
+                              ),
                               style: caption,
                             ),
                         ],
@@ -3529,12 +3596,13 @@ class _UsageRow extends StatelessWidget {
   }
 }
 
-String _artifactKindLabel(ArtifactKind kind) => switch (kind) {
-  ArtifactKind.document => '文档',
-  ArtifactKind.web => '网页',
-  ArtifactKind.slides => '幻灯片',
-  ArtifactKind.canvas => '画布',
-};
+String _artifactKindLabel(BuildContext context, ArtifactKind kind) =>
+    switch (kind) {
+      ArtifactKind.document => l10n(context, '文档', 'Document'),
+      ArtifactKind.web => l10n(context, '网页', 'Web page'),
+      ArtifactKind.slides => l10n(context, '幻灯片', 'Slides'),
+      ArtifactKind.canvas => l10n(context, '画布', 'Canvas'),
+    };
 
 String _artifactExportFormat(ArtifactKind kind) => switch (kind) {
   ArtifactKind.document => 'docx',
@@ -3542,11 +3610,13 @@ String _artifactExportFormat(ArtifactKind kind) => switch (kind) {
   ArtifactKind.web || ArtifactKind.canvas => 'html',
 };
 
-String _artifactExportLabel(ArtifactKind kind) => switch (kind) {
-  ArtifactKind.document => '导出 DOCX',
-  ArtifactKind.slides => '导出 PPTX',
-  ArtifactKind.web || ArtifactKind.canvas => '导出 HTML',
-};
+String _artifactExportLabel(BuildContext context, ArtifactKind kind) =>
+    switch (kind) {
+      ArtifactKind.document => l10n(context, '导出 DOCX', 'Export DOCX'),
+      ArtifactKind.slides => l10n(context, '导出 PPTX', 'Export PPTX'),
+      ArtifactKind.web ||
+      ArtifactKind.canvas => l10n(context, '导出 HTML', 'Export HTML'),
+    };
 
 String _artifactSample(ArtifactKind kind) => switch (kind) {
   ArtifactKind.document => '# 新文档\n\n在这里写正文。\n\n- 要点一\n- 要点二',
@@ -3903,7 +3973,9 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                 alignment: Alignment.centerLeft,
                 child: _ActionButton(
                   key: const ValueKey('artifact-new-toggle'),
-                  label: _showCreate ? '收起新建' : '新建制品',
+                  label: _showCreate
+                      ? l10n(context, '收起新建', 'Collapse')
+                      : l10n(context, '新建制品', 'New artifact'),
                   primary: !_showCreate,
                   onTap: () => setState(() {
                     _showCreate = !_showCreate;
@@ -3932,7 +4004,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                         context,
                         key: const ValueKey('artifact-title'),
                         controller: _newTitle,
-                        hint: '制品标题',
+                        hint: l10n(context, '制品标题', 'Artifact title'),
                       ),
                       const SizedBox(height: AthenaSpacing.xs),
                       Wrap(
@@ -3942,7 +4014,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                           for (final kind in ArtifactKind.values)
                             _AgentChip(
                               key: ValueKey('artifact-kind-${kind.wireName}'),
-                              label: _artifactKindLabel(kind),
+                              label: _artifactKindLabel(context, kind),
                               selected: kind == _newKind,
                               onTap: () => _selectNewKind(kind),
                             ),
@@ -3953,7 +4025,11 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                         context,
                         key: const ValueKey('artifact-content'),
                         controller: _newContent,
-                        hint: '内容（Markdown / HTML / 幻灯片大纲 / SVG）',
+                        hint: l10n(
+                          context,
+                          '内容（Markdown / HTML / 幻灯片大纲 / SVG）',
+                          'Content (Markdown / HTML / slide outline / SVG)',
+                        ),
                         minLines: 4,
                         maxLines: 10,
                       ),
@@ -3962,7 +4038,9 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                         alignment: Alignment.centerRight,
                         child: _ActionButton(
                           key: const ValueKey('artifact-create'),
-                          label: _busy ? '保存中…' : '创建',
+                          label: _busy
+                              ? l10n(context, '保存中…', 'Saving…')
+                              : l10n(context, '创建', 'Create'),
                           primary: true,
                           onTap: () => unawaited(_create()),
                         ),
@@ -3973,9 +4051,11 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
               ],
               const SizedBox(height: AthenaSpacing.md),
               if (_loading && _artifacts.isEmpty)
-                const _PanelHint(text: '正在读取…')
+                _PanelHint(text: l10n(context, '正在读取…', 'Loading…'))
               else if (_artifacts.isEmpty)
-                const _PanelHint(text: '还没有 Artifacts')
+                _PanelHint(
+                  text: l10n(context, '还没有 Artifacts', 'No artifacts yet'),
+                )
               else
                 for (final artifact in _artifacts)
                   Container(
@@ -4011,7 +4091,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                                 ),
                                 const SizedBox(height: AthenaSpacing.xs),
                                 Text(
-                                  '${_artifactKindLabel(artifact.kind)} · '
+                                  '${_artifactKindLabel(context, artifact.kind)} · '
                                   'v${artifact.currentVersion}'
                                   '${artifact.published ? ' · 已发布' : ''}',
                                   style: caption,
@@ -4022,7 +4102,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                         ),
                         _ActionButton(
                           key: ValueKey('artifact-delete-${artifact.id}'),
-                          label: '删除',
+                          label: l10n(context, '删除', 'Delete'),
                           onTap: _busy
                               ? () {}
                               : () => unawaited(
@@ -4064,8 +4144,11 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
         ),
         const SizedBox(height: AthenaSpacing.xs),
         Text(
-          '${_artifactKindLabel(artifact.kind)} · 当前版本 '
-          'v${artifact.currentVersion}',
+          l10n(
+            context,
+            '${_artifactKindLabel(context, artifact.kind)} · 当前版本 v${artifact.currentVersion}',
+            '${_artifactKindLabel(context, artifact.kind)} · current v${artifact.currentVersion}',
+          ),
           style: AthenaTextStyles.caption.copyWith(color: colors.textSecondary),
         ),
         const SizedBox(height: AthenaSpacing.sm),
@@ -4075,7 +4158,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
           children: [
             _ActionButton(
               key: const ValueKey('artifact-export'),
-              label: _artifactExportLabel(artifact.kind),
+              label: _artifactExportLabel(context, artifact.kind),
               onTap: _busy
                   ? () {}
                   : () => unawaited(
@@ -4092,7 +4175,9 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
             ),
             _ActionButton(
               key: const ValueKey('artifact-publish'),
-              label: artifact.published ? '重新发布' : '发布',
+              label: artifact.published
+                  ? l10n(context, '重新发布', 'Republish')
+                  : l10n(context, '发布', 'Publish'),
               primary: !artifact.published,
               onTap: _busy
                   ? () {}
@@ -4108,7 +4193,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
             if (artifact.publishedVersion != null)
               _ActionButton(
                 key: const ValueKey('artifact-unpublish'),
-                label: '取消发布',
+                label: l10n(context, '取消发布', 'Unpublish'),
                 onTap: _busy
                     ? () {}
                     : () => unawaited(
@@ -4131,7 +4216,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
         ],
         const SizedBox(height: AthenaSpacing.md),
         Text(
-          '预览',
+          l10n(context, '预览', 'Preview'),
           style: AthenaTextStyles.bodyStrong.copyWith(
             color: colors.textPrimary,
           ),
@@ -4140,7 +4225,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
         _buildPreview(context, artifact, content),
         const SizedBox(height: AthenaSpacing.md),
         Text(
-          '版本历史',
+          l10n(context, '版本历史', 'Version history'),
           style: AthenaTextStyles.bodyStrong.copyWith(
             color: colors.textPrimary,
           ),
@@ -4164,7 +4249,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                 if (version.version != artifact.currentVersion)
                   _ActionButton(
                     key: ValueKey('artifact-revert-${version.version}'),
-                    label: '还原',
+                    label: l10n(context, '还原', 'Restore'),
                     onTap: _busy
                         ? () {}
                         : () => unawaited(
@@ -4184,7 +4269,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
           ),
         const SizedBox(height: AthenaSpacing.md),
         Text(
-          '评论',
+          l10n(context, '评论', 'Comments'),
           style: AthenaTextStyles.bodyStrong.copyWith(
             color: colors.textPrimary,
           ),
@@ -4194,7 +4279,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
           Padding(
             padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
             child: Text(
-              '还没有评论',
+              l10n(context, '还没有评论', 'No comments yet'),
               style: AthenaTextStyles.caption.copyWith(
                 color: colors.textTertiary,
               ),
@@ -4217,7 +4302,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
                   if (!comment.resolved)
                     _ActionButton(
                       key: ValueKey('artifact-comment-resolve-${comment.id}'),
-                      label: '解决',
+                      label: l10n(context, '解决', 'Resolve'),
                       onTap: _busy
                           ? () {}
                           : () => unawaited(
@@ -4239,21 +4324,25 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
           context,
           key: const ValueKey('artifact-comment-anchor'),
           controller: _commentAnchor,
-          hint: '评论锚点（overall / slide-1）',
+          hint: l10n(
+            context,
+            '评论锚点（overall / slide-1）',
+            'Comment anchor (overall / slide-1)',
+          ),
         ),
         const SizedBox(height: AthenaSpacing.xs),
         _panelTextField(
           context,
           key: const ValueKey('artifact-comment-text'),
           controller: _commentText,
-          hint: '评论内容',
+          hint: l10n(context, '评论内容', 'Comment'),
         ),
         const SizedBox(height: AthenaSpacing.xs),
         Align(
           alignment: Alignment.centerRight,
           child: _ActionButton(
             key: const ValueKey('artifact-comment-add'),
-            label: '添加评论',
+            label: l10n(context, '添加评论', 'Add comment'),
             onTap: _busy
                 ? () {}
                 : () => unawaited(
@@ -4276,7 +4365,7 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
         ),
         const SizedBox(height: AthenaSpacing.md),
         Text(
-          '编辑内容（保存为新版本）',
+          l10n(context, '编辑内容（保存为新版本）', 'Edit content (saves a new version)'),
           style: AthenaTextStyles.bodyStrong.copyWith(
             color: colors.textPrimary,
           ),
@@ -4286,7 +4375,11 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
           context,
           key: const ValueKey('artifact-edit-content'),
           controller: _editContent,
-          hint: 'Markdown / HTML / 幻灯片大纲（# 标题、- 要点）/ SVG',
+          hint: l10n(
+            context,
+            'Markdown / HTML / 幻灯片大纲（# 标题、- 要点）/ SVG',
+            'Markdown / HTML / slide outline (# title, - bullet) / SVG',
+          ),
           minLines: 4,
           maxLines: 10,
         ),
@@ -4295,14 +4388,16 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
           context,
           key: const ValueKey('artifact-edit-note'),
           controller: _editNote,
-          hint: '版本说明（可选）',
+          hint: l10n(context, '版本说明（可选）', 'Version note (optional)'),
         ),
         const SizedBox(height: AthenaSpacing.xs),
         Align(
           alignment: Alignment.centerRight,
           child: _ActionButton(
             key: const ValueKey('artifact-save'),
-            label: _busy ? '保存中…' : '保存新版本',
+            label: _busy
+                ? l10n(context, '保存中…', 'Saving…')
+                : l10n(context, '保存新版本', 'Save new version'),
             primary: true,
             onTap: () => unawaited(_save()),
           ),
@@ -4434,6 +4529,14 @@ enum _ExtensionTab {
   const _ExtensionTab(this.label);
 
   final String label;
+
+  String labelFor(BuildContext context) => switch (this) {
+    _ExtensionTab.plugins => l10n(context, '插件', 'Plugins'),
+    _ExtensionTab.skills => 'Skills',
+    _ExtensionTab.mcp => 'MCP',
+    _ExtensionTab.marketplace => l10n(context, '市场', 'Marketplace'),
+    _ExtensionTab.bots => 'Bots',
+  };
 }
 
 class _ExtensionCard extends StatelessWidget {
@@ -4655,7 +4758,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                     for (final tab in _ExtensionTab.values)
                       _ActionButton(
                         key: ValueKey('ext-tab-${tab.name}'),
-                        label: tab.label,
+                        label: tab.labelFor(context),
                         primary: tab == _tab,
                         onTap: () => setState(() {
                           _tab = tab;
@@ -4704,7 +4807,9 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
           if (_loading && _plugins.isEmpty)
             const _PanelHint(text: '正在读取…')
           else if (_plugins.isEmpty)
-            const _PanelHint(text: '还没有安装插件'),
+            _PanelHint(
+              text: l10n(context, '还没有安装插件', 'No plugins installed yet'),
+            ),
           for (final plugin in _plugins)
             Padding(
               padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
@@ -4757,7 +4862,9 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                       children: [
                         _ActionButton(
                           key: ValueKey('ext-plugin-toggle-${plugin.id}'),
-                          label: plugin.enabled ? '停用' : '启用',
+                          label: plugin.enabled
+                              ? l10n(context, '停用', 'Disable')
+                              : l10n(context, '启用', 'Enable'),
                           primary: !plugin.enabled,
                           onTap: _busy
                               ? () {}
@@ -4772,7 +4879,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                         ),
                         _ActionButton(
                           key: ValueKey('ext-plugin-uninstall-${plugin.id}'),
-                          label: '卸载',
+                          label: l10n(context, '卸载', 'Uninstall'),
                           onTap: _busy
                               ? () {}
                               : () => unawaited(
@@ -4791,7 +4898,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             ),
           const SizedBox(height: AthenaSpacing.md),
           Text(
-            '从本地文件夹安装',
+            l10n(context, '从本地文件夹安装', 'Install from folder'),
             style: AthenaTextStyles.bodyStrong.copyWith(
               color: colors.textPrimary,
             ),
@@ -4801,14 +4908,18 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             context,
             key: const ValueKey('ext-plugin-path'),
             controller: _pluginPath,
-            hint: '插件目录路径（包含 plugin.json）',
+            hint: l10n(
+              context,
+              '插件目录路径（包含 plugin.json）',
+              'Plugin folder path (with plugin.json)',
+            ),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           Align(
             alignment: Alignment.centerRight,
             child: _ActionButton(
               key: const ValueKey('ext-plugin-install'),
-              label: '安装插件',
+              label: l10n(context, '安装插件', 'Install plugin'),
               primary: true,
               onTap: () => unawaited(_installPlugin()),
             ),
@@ -4876,7 +4987,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                         if (!skill.builtin)
                           _ActionButton(
                             key: ValueKey('ext-skill-delete-${skill.id}'),
-                            label: '删除',
+                            label: l10n(context, '删除', 'Delete'),
                             onTap: _busy
                                 ? () {}
                                 : () => unawaited(
@@ -4895,7 +5006,11 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             ),
           const SizedBox(height: AthenaSpacing.md),
           Text(
-            '新建 Skill（启用后注入所有 Agent 回合）',
+            l10n(
+              context,
+              '新建 Skill（启用后注入所有 Agent 回合）',
+              'New skill (applied to all agents when enabled)',
+            ),
             style: AthenaTextStyles.bodyStrong.copyWith(
               color: colors.textPrimary,
             ),
@@ -4905,14 +5020,14 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             context,
             key: const ValueKey('ext-skill-name'),
             controller: _skillName,
-            hint: 'Skill 名称',
+            hint: l10n(context, 'Skill 名称', 'Skill name'),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           _panelTextField(
             context,
             key: const ValueKey('ext-skill-instructions'),
             controller: _skillInstructions,
-            hint: '给 Agent 的说明',
+            hint: l10n(context, '给 Agent 的说明', 'Instructions for the agent'),
             minLines: 2,
             maxLines: 4,
           ),
@@ -4921,7 +5036,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             alignment: Alignment.centerRight,
             child: _ActionButton(
               key: const ValueKey('ext-skill-create'),
-              label: '创建 Skill',
+              label: l10n(context, '创建 Skill', 'Create skill'),
               primary: true,
               onTap: () => unawaited(_createSkill()),
             ),
@@ -4929,7 +5044,10 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
         ];
       case _ExtensionTab.mcp:
         return [
-          if (_mcpServers.isEmpty) const _PanelHint(text: '还没有 MCP 服务器'),
+          if (_mcpServers.isEmpty)
+            _PanelHint(
+              text: l10n(context, '还没有 MCP 服务器', 'No MCP servers yet'),
+            ),
           for (final server in _mcpServers)
             Padding(
               padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
@@ -4973,7 +5091,9 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                       children: [
                         _ActionButton(
                           key: ValueKey('ext-mcp-toggle-${server.id}'),
-                          label: server.enabled ? '停用' : '启用',
+                          label: server.enabled
+                              ? l10n(context, '停用', 'Disable')
+                              : l10n(context, '启用', 'Enable'),
                           primary: !server.enabled,
                           onTap: _busy
                               ? () {}
@@ -5009,7 +5129,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             ),
           const SizedBox(height: AthenaSpacing.md),
           Text(
-            '添加 MCP 服务器',
+            l10n(context, '添加 MCP 服务器', 'Add MCP server'),
             style: AthenaTextStyles.bodyStrong.copyWith(
               color: colors.textPrimary,
             ),
@@ -5019,28 +5139,28 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             context,
             key: const ValueKey('ext-mcp-name'),
             controller: _mcpName,
-            hint: '名称',
+            hint: l10n(context, '名称', 'Name'),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           _panelTextField(
             context,
             key: const ValueKey('ext-mcp-command'),
             controller: _mcpCommand,
-            hint: '命令（如 npx）',
+            hint: l10n(context, '命令（如 npx）', 'Command (e.g. npx)'),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           _panelTextField(
             context,
             key: const ValueKey('ext-mcp-args'),
             controller: _mcpArgs,
-            hint: '参数（空格分隔）',
+            hint: l10n(context, '参数（空格分隔）', 'Arguments (space separated)'),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           Align(
             alignment: Alignment.centerRight,
             child: _ActionButton(
               key: const ValueKey('ext-mcp-create'),
-              label: '添加服务器',
+              label: l10n(context, '添加服务器', 'Add server'),
               primary: true,
               onTap: () => unawaited(_createMcp()),
             ),
@@ -5051,7 +5171,11 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
           Padding(
             padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
             child: Text(
-              '内置离线目录：插件启用后对所有 Agent 生效，Skills 安装后默认启用。',
+              l10n(
+                context,
+                '内置离线目录：插件启用后对所有 Agent 生效，Skills 安装后默认启用。',
+                'Built-in catalog: enabled plugins apply to all agents; skills are enabled on install.',
+              ),
               style: caption,
             ),
           ),
@@ -5098,7 +5222,9 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                           alignment: Alignment.centerRight,
                           child: _ActionButton(
                             key: ValueKey('ext-market-install-${item.id}'),
-                            label: installed ? '已安装' : '安装',
+                            label: installed
+                                ? l10n(context, '已安装', 'Installed')
+                                : l10n(context, '安装', 'Install'),
                             primary: !installed,
                             onTap: _busy || installed
                                 ? () {}
@@ -5120,7 +5246,8 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
         ];
       case _ExtensionTab.bots:
         return [
-          if (_bots.isEmpty) const _PanelHint(text: '还没有 Bot'),
+          if (_bots.isEmpty)
+            _PanelHint(text: l10n(context, '还没有 Bot', 'No bots yet')),
           for (final bot in _bots)
             Padding(
               padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
@@ -5156,7 +5283,9 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
                       children: [
                         _ActionButton(
                           key: ValueKey('ext-bot-toggle-${bot.id}'),
-                          label: bot.enabled ? '停用' : '启用',
+                          label: bot.enabled
+                              ? l10n(context, '停用', 'Disable')
+                              : l10n(context, '启用', 'Enable'),
                           primary: !bot.enabled,
                           onTap: _busy
                               ? () {}
@@ -5190,7 +5319,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             ),
           const SizedBox(height: AthenaSpacing.md),
           Text(
-            '新建 Bot',
+            l10n(context, '新建 Bot', 'New bot'),
             style: AthenaTextStyles.bodyStrong.copyWith(
               color: colors.textPrimary,
             ),
@@ -5200,14 +5329,14 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             context,
             key: const ValueKey('ext-bot-name'),
             controller: _botName,
-            hint: 'Bot 名称',
+            hint: l10n(context, 'Bot 名称', 'Bot name'),
           ),
           const SizedBox(height: AthenaSpacing.xs),
           _panelTextField(
             context,
             key: const ValueKey('ext-bot-role'),
             controller: _botRole,
-            hint: '职责 / 角色说明',
+            hint: l10n(context, '职责 / 角色说明', 'Role / responsibilities'),
             minLines: 2,
             maxLines: 4,
           ),
@@ -5216,7 +5345,7 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
             alignment: Alignment.centerRight,
             child: _ActionButton(
               key: const ValueKey('ext-bot-create'),
-              label: '创建 Bot',
+              label: l10n(context, '创建 Bot', 'Create bot'),
               primary: true,
               onTap: () => unawaited(_createBot()),
             ),
@@ -5362,7 +5491,7 @@ class _ToolsPanelState extends State<_ToolsPanel> {
             padding: const EdgeInsets.all(AthenaSpacing.md),
             children: [
               Text(
-                '内置浏览器',
+                l10n(context, '内置浏览器', 'Built-in browser'),
                 style: AthenaTextStyles.bodyStrong.copyWith(
                   color: colors.textPrimary,
                 ),
@@ -5375,14 +5504,20 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                       context,
                       key: const ValueKey('browser-url'),
                       controller: _url,
-                      hint: 'https://example.com',
+                      hint: l10n(
+                        context,
+                        'https://example.com',
+                        'https://example.com',
+                      ),
                       onSubmitted: (_) => unawaited(_navigate()),
                     ),
                   ),
                   const SizedBox(width: AthenaSpacing.xs),
                   _ActionButton(
                     key: const ValueKey('browser-go'),
-                    label: _busy ? '打开中…' : '打开',
+                    label: _busy
+                        ? l10n(context, '打开中…', 'Opening…')
+                        : l10n(context, '打开', 'Open'),
                     primary: true,
                     onTap: () => unawaited(_navigate()),
                   ),
@@ -5393,8 +5528,11 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: AthenaSpacing.md),
                   child: Text(
-                    '输入网址打开页面；Agent 可通过内置 MCP 工具（browser_navigate / '
-                    'browser_click / browser_snapshot）操作浏览器。',
+                    l10n(
+                      context,
+                      '输入网址打开页面；Agent 可通过内置 MCP 工具（browser_navigate / browser_click / browser_snapshot）操作浏览器。',
+                      'Enter a URL to open a page; agents can drive the browser via built-in MCP tools (browser_navigate / browser_click / browser_snapshot).',
+                    ),
                     style: caption,
                   ),
                 )
@@ -5426,7 +5564,7 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                           if (page.canGoBack)
                             _ActionButton(
                               key: const ValueKey('browser-back'),
-                              label: '后退',
+                              label: l10n(context, '后退', 'Back'),
                               onTap: () => unawaited(_back()),
                             ),
                         ],
@@ -5471,7 +5609,7 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                   ),
                 ),
               Text(
-                '工具状态',
+                l10n(context, '工具状态', 'Tool status'),
                 style: AthenaTextStyles.bodyStrong.copyWith(
                   color: colors.textPrimary,
                 ),
@@ -5479,8 +5617,11 @@ class _ToolsPanelState extends State<_ToolsPanel> {
               const SizedBox(height: AthenaSpacing.xs),
               for (final tool in _tools)
                 Text(
-                  '${tool.name}：${tool.available ? '可用' : '不可用'} · '
-                  '${tool.description}',
+                  l10n(
+                    context,
+                    '${tool.name}：${tool.available ? '可用' : '不可用'} · ${tool.description}',
+                    '${tool.name}: ${tool.available ? 'available' : 'unavailable'} · ${tool.description}',
+                  ),
                   style: caption,
                 ),
               const SizedBox(height: AthenaSpacing.md),
@@ -5488,7 +5629,7 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      '设备',
+                      l10n(context, '设备', 'Devices'),
                       style: AthenaTextStyles.bodyStrong.copyWith(
                         color: colors.textPrimary,
                       ),
@@ -5496,16 +5637,26 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                   ),
                   _ActionButton(
                     key: const ValueKey('devices-refresh'),
-                    label: '刷新设备',
+                    label: l10n(context, '刷新设备', 'Refresh devices'),
                     onTap: () => unawaited(_refreshDevices()),
                   ),
                 ],
               ),
               const SizedBox(height: AthenaSpacing.xs),
               if (!_devicesLoaded)
-                Text('正在检测设备…', style: caption)
+                Text(
+                  l10n(context, '正在检测设备…', 'Detecting devices…'),
+                  style: caption,
+                )
               else if (_devices.isEmpty)
-                Text('没有检测到 Android 设备或 iOS 模拟器', style: caption)
+                Text(
+                  l10n(
+                    context,
+                    '没有检测到 Android 设备或 iOS 模拟器',
+                    'No Android devices or iOS simulators detected',
+                  ),
+                  style: caption,
+                )
               else
                 for (final device in _devices)
                   Padding(
@@ -5528,7 +5679,7 @@ class _ToolsPanelState extends State<_ToolsPanel> {
                 alignment: Alignment.centerLeft,
                 child: _ActionButton(
                   key: const ValueKey('computer-screenshot'),
-                  label: '截取屏幕',
+                  label: l10n(context, '截取屏幕', 'Take screenshot'),
                   onTap: () => unawaited(_screenshot()),
                 ),
               ),
@@ -5811,19 +5962,26 @@ class _RemotePanelState extends State<_RemotePanel> {
     return [
       const SizedBox(height: AthenaSpacing.md),
       Text(
-        'SSH 远程主机',
+        l10n(context, 'SSH 远程主机', 'SSH remote hosts'),
         style: AthenaTextStyles.bodyStrong.copyWith(color: colors.textPrimary),
       ),
       const SizedBox(height: AthenaSpacing.xs),
       Text(
-        '通过 ssh -N -L 建立本地端口转发，访问远端 Athena daemon；可先测试 SSH 连通性。',
+        l10n(
+          context,
+          '通过 ssh -N -L 建立本地端口转发，访问远端 Athena daemon；可先测试 SSH 连通性。',
+          'Forward a remote Athena daemon locally over ssh -N -L; test SSH connectivity first if needed.',
+        ),
         style: caption,
       ),
       const SizedBox(height: AthenaSpacing.sm),
       if (_targets.isEmpty)
         Padding(
           padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
-          child: Text('还没有远程主机', style: caption),
+          child: Text(
+            l10n(context, '还没有远程主机', 'No remote hosts yet'),
+            style: caption,
+          ),
         )
       else
         for (final target in _targets)
@@ -5853,7 +6011,9 @@ class _RemotePanelState extends State<_RemotePanel> {
                       ),
                     ),
                     Text(
-                      target.tunnelRunning ? '隧道已开启' : '未开启',
+                      target.tunnelRunning
+                          ? l10n(context, '隧道已开启', 'Tunnel on')
+                          : l10n(context, '未开启', 'Off'),
                       style: AthenaTextStyles.caption.copyWith(
                         color: target.tunnelRunning
                             ? colors.success
@@ -5864,14 +6024,22 @@ class _RemotePanelState extends State<_RemotePanel> {
                 ),
                 const SizedBox(height: AthenaSpacing.xs),
                 Text(
-                  '${target.user == null ? '' : '${target.user}@'}'
-                  '${target.host}'
-                  '${target.sshPort == null ? '' : ':${target.sshPort}'}'
-                  ' · 本地 ${target.localPort} → 远端 ${target.remotePort}',
+                  l10n(
+                    context,
+                    '${target.user == null ? '' : '${target.user}@'}${target.host}${target.sshPort == null ? '' : ':${target.sshPort}'} · 本地 ${target.localPort} → 远端 ${target.remotePort}',
+                    '${target.user == null ? '' : '${target.user}@'}${target.host}${target.sshPort == null ? '' : ':${target.sshPort}'} · local ${target.localPort} → remote ${target.remotePort}',
+                  ),
                   style: caption,
                 ),
                 if (target.remoteRepoPath != null)
-                  Text('远端仓库：${target.remoteRepoPath}', style: caption),
+                  Text(
+                    l10n(
+                      context,
+                      '远端仓库：${target.remoteRepoPath}',
+                      'Remote repo: ${target.remoteRepoPath}',
+                    ),
+                    style: caption,
+                  ),
                 const SizedBox(height: AthenaSpacing.sm),
                 Wrap(
                   spacing: AthenaSpacing.xs,
@@ -5879,14 +6047,16 @@ class _RemotePanelState extends State<_RemotePanel> {
                   children: [
                     _ActionButton(
                       key: ValueKey('ssh-target-test-${target.id}'),
-                      label: '测试 SSH',
+                      label: l10n(context, '测试 SSH', 'Test SSH'),
                       onTap: _busy
                           ? () {}
                           : () => unawaited(_testSshTarget(target)),
                     ),
                     _ActionButton(
                       key: ValueKey('ssh-target-tunnel-${target.id}'),
-                      label: target.tunnelRunning ? '关闭隧道' : '打开隧道',
+                      label: target.tunnelRunning
+                          ? l10n(context, '关闭隧道', 'Close tunnel')
+                          : l10n(context, '打开隧道', 'Open tunnel'),
                       primary: !target.tunnelRunning,
                       onTap: _busy
                           ? () {}
@@ -5894,7 +6064,7 @@ class _RemotePanelState extends State<_RemotePanel> {
                     ),
                     _ActionButton(
                       key: ValueKey('ssh-target-deploy-${target.id}'),
-                      label: '部署并连接',
+                      label: l10n(context, '部署并连接', 'Deploy & connect'),
                       primary: true,
                       onTap: _busy
                           ? () {}
@@ -5916,28 +6086,32 @@ class _RemotePanelState extends State<_RemotePanel> {
         context,
         key: const ValueKey('ssh-target-name'),
         controller: _sshName,
-        hint: '名称（如 开发机）',
+        hint: l10n(context, '名称（如 开发机）', 'Name (e.g. dev-box)'),
       ),
       const SizedBox(height: AthenaSpacing.xs),
       _panelTextField(
         context,
         key: const ValueKey('ssh-target-host'),
         controller: _sshHost,
-        hint: '主机地址（host 或 IP）',
+        hint: l10n(context, '主机地址（host 或 IP）', 'Host or IP'),
       ),
       const SizedBox(height: AthenaSpacing.xs),
       _panelTextField(
         context,
         key: const ValueKey('ssh-target-user'),
         controller: _sshUser,
-        hint: 'SSH 用户名（可选）',
+        hint: l10n(context, 'SSH 用户名（可选）', 'SSH user (optional)'),
       ),
       const SizedBox(height: AthenaSpacing.xs),
       _panelTextField(
         context,
         key: const ValueKey('ssh-target-ssh-port'),
         controller: _sshPort,
-        hint: 'SSH 端口（可选，默认 22）',
+        hint: l10n(
+          context,
+          'SSH 端口（可选，默认 22）',
+          'SSH port (optional, default 22)',
+        ),
       ),
       const SizedBox(height: AthenaSpacing.xs),
       Row(
@@ -5947,7 +6121,7 @@ class _RemotePanelState extends State<_RemotePanel> {
               context,
               key: const ValueKey('ssh-target-local-port'),
               controller: _localPort,
-              hint: '本地端口',
+              hint: l10n(context, '本地端口', 'Local port'),
             ),
           ),
           const SizedBox(width: AthenaSpacing.xs),
@@ -5956,7 +6130,7 @@ class _RemotePanelState extends State<_RemotePanel> {
               context,
               key: const ValueKey('ssh-target-remote-port'),
               controller: _remotePort,
-              hint: '远端端口',
+              hint: l10n(context, '远端端口', 'Remote port'),
             ),
           ),
         ],
@@ -5966,14 +6140,18 @@ class _RemotePanelState extends State<_RemotePanel> {
         context,
         key: const ValueKey('ssh-target-repo'),
         controller: _sshRepo,
-        hint: '远端仓库路径（部署用，可选，默认 ~/.athena/athena）',
+        hint: l10n(
+          context,
+          '远端仓库路径（部署用，可选，默认 ~/.athena/athena）',
+          'Remote repo path (for deploy, optional)',
+        ),
       ),
       const SizedBox(height: AthenaSpacing.xs),
       Align(
         alignment: Alignment.centerRight,
         child: _ActionButton(
           key: const ValueKey('ssh-target-create'),
-          label: '添加远程主机',
+          label: l10n(context, '添加远程主机', 'Add remote host'),
           primary: true,
           onTap: () => unawaited(_createSshTarget()),
         ),
@@ -6010,7 +6188,7 @@ class _RemotePanelState extends State<_RemotePanel> {
                 children: [
                   Expanded(
                     child: Text(
-                      '远程访问',
+                      l10n(context, '远程访问', 'Remote access'),
                       style: AthenaTextStyles.bodyStrong.copyWith(
                         color: colors.textPrimary,
                       ),
@@ -6018,7 +6196,7 @@ class _RemotePanelState extends State<_RemotePanel> {
                   ),
                   _ActionButton(
                     key: const ValueKey('remote-refresh'),
-                    label: '刷新',
+                    label: l10n(context, '刷新', 'Refresh'),
                     onTap: () => unawaited(_refresh()),
                   ),
                 ],
@@ -6041,19 +6219,47 @@ class _RemotePanelState extends State<_RemotePanel> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        status.running ? 'LAN 远程服务已启动' : 'LAN 远程服务未启动',
+                        status.running
+                            ? l10n(
+                                context,
+                                'LAN 远程服务已启动',
+                                'LAN remote service running',
+                              )
+                            : l10n(
+                                context,
+                                'LAN 远程服务未启动',
+                                'LAN remote service stopped',
+                              ),
                         style: AthenaTextStyles.bodyStrong.copyWith(
                           color: colors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: AthenaSpacing.xs),
                       if (status.url != null)
-                        Text('地址：${status.url}', style: caption),
-                      Text('已配对连接：${status.pairedConnections}', style: caption),
+                        Text(
+                          l10n(
+                            context,
+                            '地址：${status.url}',
+                            'Address: ${status.url}',
+                          ),
+                          style: caption,
+                        ),
+                      Text(
+                        l10n(
+                          context,
+                          '已配对连接：${status.pairedConnections}',
+                          'Paired connections: ${status.pairedConnections}',
+                        ),
+                        style: caption,
+                      ),
                       Text(
                         status.relayUrl == null
-                            ? '模式：局域网直连'
-                            : '模式：自建中继（${status.relayUrl}）',
+                            ? l10n(context, '模式：局域网直连', 'Mode: direct LAN')
+                            : l10n(
+                                context,
+                                '模式：自建中继（${status.relayUrl}）',
+                                'Mode: self-hosted relay (${status.relayUrl})',
+                              ),
                         style: caption,
                       ),
                     ],
@@ -6071,33 +6277,50 @@ class _RemotePanelState extends State<_RemotePanel> {
                     ),
                   ),
                 Text(
-                  '中继设置',
+                  l10n(context, '中继设置', 'Relay settings'),
                   style: AthenaTextStyles.bodyStrong.copyWith(
                     color: colors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: AthenaSpacing.xs),
-                Text('留空地址使用局域网直连；填写自建 relay 地址后配对流量经中继转发。', style: caption),
+                Text(
+                  l10n(
+                    context,
+                    '留空地址使用局域网直连；填写自建 relay 地址后配对流量经中继转发。',
+                    'Leave empty for direct LAN; set a self-hosted relay URL to forward pairing traffic.',
+                  ),
+                  style: caption,
+                ),
                 const SizedBox(height: AthenaSpacing.xs),
                 _panelTextField(
                   context,
                   key: const ValueKey('remote-relay-url'),
                   controller: _relayUrl,
-                  hint: 'relay 地址（如 http://relay-host:4570）',
+                  hint: l10n(
+                    context,
+                    'relay 地址（如 http://relay-host:4570）',
+                    'Relay URL (e.g. http://relay-host:4570)',
+                  ),
                 ),
                 const SizedBox(height: AthenaSpacing.xs),
                 _panelTextField(
                   context,
                   key: const ValueKey('remote-relay-token'),
                   controller: _relayToken,
-                  hint: 'relay token（可选）',
+                  hint: l10n(
+                    context,
+                    'relay token（可选）',
+                    'Relay token (optional)',
+                  ),
                 ),
                 const SizedBox(height: AthenaSpacing.xs),
                 Align(
                   alignment: Alignment.centerRight,
                   child: _ActionButton(
                     key: const ValueKey('remote-apply-relay'),
-                    label: _busy ? '应用中…' : '应用中继设置',
+                    label: _busy
+                        ? l10n(context, '应用中…', 'Applying…')
+                        : l10n(context, '应用中继设置', 'Apply relay settings'),
                     primary: true,
                     onTap: () => unawaited(_applyRelay()),
                   ),
@@ -6105,7 +6328,11 @@ class _RemotePanelState extends State<_RemotePanel> {
                 const SizedBox(height: AthenaSpacing.md),
                 if (pairing == null) ...[
                   Text(
-                    '生成二维码后，用手机扫码打开远程审批页面；配对二维码 5 分钟内有效且只能使用一次。',
+                    l10n(
+                      context,
+                      '生成二维码后，用手机扫码打开远程审批页面；配对二维码 5 分钟内有效且只能使用一次。',
+                      'Generate a QR code, then scan it with your phone to open remote approval; the code is valid for 5 minutes and single-use.',
+                    ),
                     style: caption,
                   ),
                   const SizedBox(height: AthenaSpacing.sm),
@@ -6113,7 +6340,9 @@ class _RemotePanelState extends State<_RemotePanel> {
                     alignment: Alignment.centerLeft,
                     child: _ActionButton(
                       key: const ValueKey('remote-create-pairing'),
-                      label: _busy ? '生成中…' : '生成配对二维码',
+                      label: _busy
+                          ? l10n(context, '生成中…', 'Generating…')
+                          : l10n(context, '生成配对二维码', 'Generate pairing QR'),
                       primary: true,
                       onTap: () => unawaited(_createPairing()),
                     ),
@@ -6133,13 +6362,20 @@ class _RemotePanelState extends State<_RemotePanel> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '用手机扫码连接',
+                          l10n(context, '用手机扫码连接', 'Scan with your phone'),
                           style: AthenaTextStyles.bodyStrong.copyWith(
                             color: colors.textPrimary,
                           ),
                         ),
                         const SizedBox(height: AthenaSpacing.xs),
-                        Text('二维码包含一次性配对密钥，请勿分享给他人。', style: caption),
+                        Text(
+                          l10n(
+                            context,
+                            '二维码包含一次性配对密钥，请勿分享给他人。',
+                            'The QR code contains a one-time pairing secret; do not share it.',
+                          ),
+                          style: caption,
+                        ),
                         const SizedBox(height: AthenaSpacing.md),
                         Center(
                           child: SizedBox(
@@ -6157,20 +6393,32 @@ class _RemotePanelState extends State<_RemotePanel> {
                         ),
                         const SizedBox(height: AthenaSpacing.md),
                         Text(
-                          '确认码：${pairing.code}',
+                          l10n(
+                            context,
+                            '确认码：${pairing.code}',
+                            'Confirmation code: ${pairing.code}',
+                          ),
                           style: AthenaTextStyles.title.copyWith(
                             color: colors.textPrimary,
                           ),
                         ),
                         const SizedBox(height: AthenaSpacing.xs),
                         Text(
-                          '配对地址：${pairing.url}',
+                          l10n(
+                            context,
+                            '配对地址：${pairing.url}',
+                            'Pairing URL: ${pairing.url}',
+                          ),
                           style: AthenaTextStyles.codeSmall.copyWith(
                             color: colors.textTertiary,
                           ),
                         ),
                         Text(
-                          '过期时间：${_formatDateTime(pairing.expiresAt)}',
+                          l10n(
+                            context,
+                            '过期时间：${_formatDateTime(pairing.expiresAt)}',
+                            'Expires: ${_formatDateTime(pairing.expiresAt)}',
+                          ),
                           style: caption,
                         ),
                         const SizedBox(height: AthenaSpacing.sm),
@@ -6178,7 +6426,7 @@ class _RemotePanelState extends State<_RemotePanel> {
                           alignment: Alignment.centerRight,
                           child: _ActionButton(
                             key: const ValueKey('remote-cancel-pairing'),
-                            label: '取消配对',
+                            label: l10n(context, '取消配对', 'Cancel pairing'),
                             onTap: () => unawaited(_cancelPairing()),
                           ),
                         ),

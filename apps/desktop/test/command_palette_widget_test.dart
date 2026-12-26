@@ -328,6 +328,10 @@ void main() {
     expect(find.text('Files'), findsOneWidget);
     expect(find.text('Search'), findsOneWidget);
     expect(find.text('Terminal'), findsOneWidget);
+    expect(find.text('Usage'), findsOneWidget);
+    expect(find.text('Extensions'), findsOneWidget);
+    expect(find.text('Tools'), findsOneWidget);
+    expect(find.text('Remote'), findsOneWidget);
 
     await tester.tap(find.text('Command palette ⌘K'));
     await tester.pumpAndSettle();
