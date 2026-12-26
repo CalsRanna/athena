@@ -43,9 +43,9 @@
 
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
-| 插件沙箱 | `src/plugin-host` | `plugin_host` | 未开始 |
-| MCP、Skills、Marketplace | `src/main`、`src/renderer` | 待定 | 未开始 |
-| Bots | `src/agent-host` | 待定 | 未开始 |
+| 插件沙箱 | `src/plugin-host` | `plugin_host` | 进行中 |
+| MCP、Skills、Marketplace | `src/main`、`src/renderer` | `plugin_host`、`apps/desktop` | 进行中 |
+| Bots | `src/agent-host` | `plugin_host`、`apps/desktop` | 进行中 |
 | 内置浏览器、设备控制、Computer use | `native/`、`src/main/browser` | `native` | 未开始 |
 
 ## 远程与发布

@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 46 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 64 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -35,7 +35,9 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `routines.list/create/update/delete/run`、`workflows.list/create/update/delete`、
   `workflows.runs.list`、`workflows.run`、`workflows.approve`、`usage.summary`；
   `artifacts.list/create/get/update/revert/delete`、`artifacts.export/publish/unpublish`、
-  `artifacts.comments.list/add/resolve`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `artifacts.comments.list/add/resolve`；`plugins.list/install/setEnabled/uninstall`、
+  `skills.list/create/update/delete`、`mcp.list/create/update/delete`、
+  `bots.list/create/update/delete`、`marketplace.list/install`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -121,6 +123,23 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   返回 `http://<host>:<port>/p/<id>`；daemon 的 `GET /p/<id>` 无需 token 直接返回页面；
   取消发布删除该文件并清除发布标记。发布不会随 `artifacts.update` 自动更新，
   需重新发布（`Artifact.published` 仅在发布版本等于当前版本时为 true）。
+
+### 扩展生态方法
+
+- 数据持久化在 `<athenaHome>/extensions.json`；本地安装的插件目录复制到
+  `<athenaHome>/extensions/plugins/<id>/`（`plugins.install` 读取 `plugin.json` 并校验）。
+- `plugin.json`（`PluginManifest`）：`id`（小写字母/数字/-/_）、`name`、`version`、
+  `description`、`instructions`、`env`（字符串键值）、可选 `main`。启用的插件把
+  `instructions` 附加到每次 `sessions.prompt` 发给驱动的文本前（不污染用户可见消息），
+  并把 `env` 传入所有驱动子进程的 `Process.start(environment: ...)`；
+  `sessions.sideQuestion` 同样生效。当前 `main` 脚本只随插件目录保存，尚未由插件宿主执行。
+- Skills：内置两个默认停用的 Skill，也支持 `skills.create/update/delete` 自定义；
+  启用的 Skill 以 `## Skill: <名称>` 小节注入所有 Agent 回合。内置 Skill 不能删除。
+- MCP：`mcp.*` 管理服务器配置（名称、命令、参数、环境变量、启用状态）；当前仅做配置
+  管理，尚未把配置下发给真实 Agent CLI。
+- Bots：`bots.*` 管理 Bot 角色（名称、职责、启用状态）；当前为注册表，尚未接入会话调度。
+- Marketplace：`marketplace.list` 返回内置离线目录（两个插件、两个 Skill）；
+  `marketplace.install` 安装插件（写沙箱目录并默认启用）或 Skill（默认启用）。
 
 ### 插话、分叉与子会话
 

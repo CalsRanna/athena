@@ -47,6 +47,10 @@ jobs:
         working-directory: packages/daemon
         run: dart test
 
+      - name: Test (packages/plugin_host)
+        working-directory: packages/plugin_host
+        run: dart test
+
       - name: Test (packages/core)
         working-directory: packages/core
         run: dart test
