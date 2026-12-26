@@ -96,8 +96,9 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
   - **Antigravity**（`agy acp`）与 **OpenCode**（`opencode acp`），通用 ACP 驱动
   - **Fake Agent**（内置，脚本化流式事件，用于开发与测试）
 - 真实 Agent 的流式文本/思考/工具调用/计划都映射为线程条目与补丁实时渲染；取消回合会中断对应进程；
+- **审批卡片**：Agent 请求执行命令 / 修改文件时在对话中显示授权卡（Diff 增删着色、高风险命令标记、允许/拒绝一键作答），支持 Claude Code、Codex 与 ACP Agent；
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
-M1 后续仍待完成：审批卡片（Diff + 风险命令 + 一键放行）与结构化提问卡片、diff 审查等，
+M1 后续仍待完成：结构化提问卡片、独立 Diff 审查面板等，
 见 [docs/ROADMAP.md](docs/ROADMAP.md)。

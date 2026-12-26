@@ -49,6 +49,8 @@ class _CodexSession implements AgentSession {
   final List<String> _stderrTail = [];
   final Map<int, Completer<Object?>> _pending = {};
   int _nextRequestId = 0;
+  int _nextPermissionSeq = 0;
+  final Map<String, _CodexPendingPermission> _pendingPermissions = {};
   String? _sessionId;
   _CodexTurn? _activeTurn;
   bool _disposed = false;
@@ -88,7 +90,7 @@ class _CodexSession implements AgentSession {
       _notify('initialized', {});
       final result = await _request('thread/start', {
         'cwd': _cwd,
-        'approvalPolicy': 'never',
+        'approvalPolicy': 'on-request',
         'sandbox': 'workspace-write',
         'ephemeral': true,
       }).timeout(const Duration(seconds: 20));
@@ -120,11 +122,12 @@ class _CodexSession implements AgentSession {
     final id = message['id'];
     final method = message['method'];
     if (id != null && method is String) {
-      // app-server 发起的请求当前都不支持（审批等），回错误以避免对方挂起。
-      _write({
-        'id': id,
-        'error': {'code': -32601, 'message': 'Unsupported method: $method'},
-      });
+      final params = message['params'];
+      _handleServerRequest(
+        id,
+        method,
+        params is Map ? params.cast<String, Object?>() : const {},
+      );
       return;
     }
     if (id != null) {
@@ -150,6 +153,154 @@ class _CodexSession implements AgentSession {
         params is Map ? params.cast<String, Object?>() : const {},
       );
     }
+  }
+
+  void _handleServerRequest(
+    Object id,
+    String method,
+    Map<String, Object?> params,
+  ) {
+    if (method == 'item/commandExecution/requestApproval' ||
+        method == 'item/fileChange/requestApproval') {
+      _requestApproval(id, method, params);
+      return;
+    }
+    _write({
+      'id': id,
+      'error': {'code': -32601, 'message': 'Unsupported method: $method'},
+    });
+  }
+
+  void _requestApproval(
+    Object serverId,
+    String method,
+    Map<String, Object?> params,
+  ) {
+    final turn = _activeTurn;
+    if (turn == null || turn.closed) {
+      _write({
+        'id': serverId,
+        'result': {'decision': 'cancel'},
+      });
+      return;
+    }
+    final requestId = 'codex-${++_nextPermissionSeq}';
+    final itemId = params['itemId'] is String ? params['itemId'] as String : '';
+    final isCommand = method == 'item/commandExecution/requestApproval';
+    final command = params['command'] is String
+        ? params['command'] as String
+        : null;
+    final reason = params['reason'] is String
+        ? params['reason'] as String
+        : null;
+    final available = _availableDecisions(params['availableDecisions']);
+    final decisions = available.isEmpty
+        ? const ['accept', 'acceptForSession', 'decline', 'cancel']
+        : available;
+    final options = <PermissionOption>[];
+    for (final decision in decisions) {
+      final option = _decisionOption(decision);
+      if (option != null) options.add(option);
+    }
+    if (options.isEmpty) {
+      options.addAll(const [
+        PermissionOption(
+          id: 'accept',
+          name: '允许',
+          kind: PermissionKind.allowOnce,
+        ),
+        PermissionOption(
+          id: 'decline',
+          name: '拒绝',
+          kind: PermissionKind.rejectOnce,
+        ),
+      ]);
+    }
+    _pendingPermissions[requestId] = _CodexPendingPermission(
+      serverId: serverId,
+    );
+    _emit(
+      turn,
+      DriverPermissionRequested(
+        requestId: requestId,
+        toolId: itemId,
+        title: isCommand
+            ? (command == null || command.trim().isEmpty
+                  ? '执行命令'
+                  : _firstLine(command))
+            : '修改文件',
+        toolKind: isCommand ? ToolKind.execute : ToolKind.edit,
+        rawInput: isCommand ? command : reason,
+        reason: reason,
+        options: options,
+      ),
+    );
+  }
+
+  List<String> _availableDecisions(Object? raw) {
+    if (raw is! List) return const [];
+    const known = {'accept', 'acceptForSession', 'decline', 'cancel'};
+    return [
+      for (final item in raw)
+        if (item is String && known.contains(item)) item,
+    ];
+  }
+
+  PermissionOption? _decisionOption(String decision) => switch (decision) {
+    'accept' => const PermissionOption(
+      id: 'accept',
+      name: '允许',
+      kind: PermissionKind.allowOnce,
+    ),
+    'acceptForSession' => const PermissionOption(
+      id: 'acceptForSession',
+      name: '本次会话允许',
+      kind: PermissionKind.allowAlways,
+    ),
+    'decline' => const PermissionOption(
+      id: 'decline',
+      name: '拒绝',
+      kind: PermissionKind.rejectOnce,
+    ),
+    'cancel' => const PermissionOption(
+      id: 'cancel',
+      name: '取消回合',
+      kind: PermissionKind.rejectAlways,
+    ),
+    _ => null,
+  };
+
+  void _clearPendingPermissions({String? decision}) {
+    if (_pendingPermissions.isEmpty) return;
+    final pending = _pendingPermissions.values.toList(growable: false);
+    _pendingPermissions.clear();
+    if (decision == null) return;
+    for (final item in pending) {
+      _write({
+        'id': item.serverId,
+        'result': {'decision': decision},
+      });
+    }
+  }
+
+  @override
+  Future<void> respondPermission(
+    String requestId,
+    PermissionAnswer answer,
+  ) async {
+    final pending = _pendingPermissions.remove(requestId);
+    if (pending == null) return;
+    final decision = switch (answer.optionId) {
+      'accept' ||
+      'acceptForSession' ||
+      'decline' ||
+      'cancel' => answer.optionId!,
+      _ => 'decline',
+    };
+    _write({
+      'id': pending.serverId,
+      'result': {'decision': decision},
+    });
   }
 
   void _handleNotification(String method, Map<String, Object?> params) {
@@ -397,6 +548,7 @@ class _CodexSession implements AgentSession {
     if (turn.closed) return;
     turn.closed = true;
     if (identical(_activeTurn, turn)) _activeTurn = null;
+    _clearPendingPermissions(decision: 'cancel');
     turn.controller.add(DriverTurnEnded(stopReason: stopReason));
     unawaited(turn.controller.close());
   }
@@ -456,6 +608,7 @@ class _CodexSession implements AgentSession {
     if (!identical(_process, process)) return;
     _process = null;
     _sessionId = null;
+    _clearPendingPermissions();
     final reason = _stderrTail.isEmpty ? '' : ': ${_stderrTail.last}';
     final error = StateError('Codex process exited with code $code$reason');
     final pending = _pending.values.toList(growable: false);
@@ -471,15 +624,10 @@ class _CodexSession implements AgentSession {
   }
 
   @override
-  Future<void> respondPermission(
-    String requestId,
-    PermissionAnswer answer,
-  ) async {}
-
-  @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _clearPendingPermissions();
     final turn = _activeTurn;
     if (turn != null && !turn.closed) {
       turn.closed = true;
@@ -509,4 +657,10 @@ class _CodexTurn {
   late StreamController<DriverEvent> controller;
   bool closed = false;
   String? turnId;
+}
+
+class _CodexPendingPermission {
+  _CodexPendingPermission({required this.serverId});
+
+  final Object serverId;
 }

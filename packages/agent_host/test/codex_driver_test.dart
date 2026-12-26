@@ -166,4 +166,45 @@ void main() {
     expect(agent.markdown, contains('Codex 回复：hello codex'));
     expect(snapshot.session.acpSessionId, 'codex-thread-1');
   });
+
+  test('approval requests wait for the decision', () async {
+    final directory = await _tempDir();
+    final session = await _codexDriver().start(cwd: directory.path);
+    addTearDown(session.dispose);
+
+    final events = await session
+        .runTurn(
+          const AgentTurnInput(
+            text: 'approve please',
+            content: [TextUserContent(text: 'approve please')],
+          ),
+        )
+        .map((event) {
+          if (event is DriverPermissionRequested) {
+            expect(event.toolId, 'cmd-1');
+            expect(event.rawInput, 'rm -rf /tmp/x');
+            expect(event.options.map((option) => option.id), [
+              'accept',
+              'decline',
+            ]);
+            unawaited(
+              session.respondPermission(
+                event.requestId,
+                const PermissionAnswer(optionId: 'accept'),
+              ),
+            );
+          }
+          return event;
+        })
+        .toList()
+        .timeout(const Duration(seconds: 5));
+
+    expect(events.whereType<DriverPermissionRequested>(), hasLength(1));
+    final text = events
+        .whereType<DriverTextDelta>()
+        .map((event) => event.text)
+        .join();
+    expect(text, contains('（审批=accept）'));
+    expect((events.last as DriverTurnEnded).stopReason, StopReason.endTurn);
+  });
 }

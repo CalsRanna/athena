@@ -8,6 +8,7 @@ Future<void> main(List<String> args) async {
   var inTurn = false;
   var turnNumber = 0;
   var currentTurnId = '';
+  final approvalWaiters = <Object, Completer<Map<String, Object?>>>{};
 
   void send(Map<String, Object?> record) {
     stdout.writeln(jsonEncode(record));
@@ -19,6 +20,16 @@ Future<void> main(List<String> args) async {
     final message = (jsonDecode(line) as Map).cast<String, Object?>();
     final id = message['id'];
     final method = message['method'];
+    if (method == null && id != null) {
+      final waiter = approvalWaiters.remove(id);
+      final result = message['result'];
+      if (waiter != null && !waiter.isCompleted) {
+        waiter.complete(
+          result is Map ? result.cast<String, Object?>() : <String, Object?>{},
+        );
+      }
+      continue;
+    }
     final params = message['params'] is Map
         ? (message['params']! as Map).cast<String, Object?>()
         : <String, Object?>{};
@@ -59,6 +70,7 @@ Future<void> main(List<String> args) async {
             send,
             () => activeToken == token,
             () => inTurn = false,
+            approvalWaiters,
           ),
         );
       case 'turn/interrupt':
@@ -101,8 +113,10 @@ Future<void> _runTurn(
   void Function(Map<String, Object?>) send,
   bool Function() alive,
   void Function() finish,
+  Map<Object, Completer<Map<String, Object?>>> approvalWaiters,
 ) async {
   final slow = prompt.contains('slow');
+  final approve = prompt.contains('approve');
   Future<void> pause() =>
       Future<void>.delayed(Duration(milliseconds: slow ? 120 : 5));
   void notify(String method, Map<String, Object?> params) {
@@ -124,11 +138,37 @@ Future<void> _runTurn(
   });
   await pause();
   if (!alive()) return;
+
+  final command = approve ? 'rm -rf /tmp/x' : 'echo hi';
+  String? decision;
+  if (approve) {
+    const requestId = 500;
+    final waiter = Completer<Map<String, Object?>>();
+    approvalWaiters[requestId] = waiter;
+    send({
+      'id': requestId,
+      'method': 'item/commandExecution/requestApproval',
+      'params': {
+        'itemId': 'cmd-1',
+        'command': command,
+        'cwd': Directory.current.path,
+        'reason': '需要确认',
+        'threadId': 'codex-thread-1',
+        'turnId': turnId,
+        'startedAtMs': 0,
+        'availableDecisions': ['accept', 'decline'],
+      },
+    });
+    final answer = await waiter.future.timeout(const Duration(seconds: 5));
+    decision = answer['decision'] as String?;
+    if (!alive()) return;
+  }
+
   notify('item/started', {
     'item': {
       'type': 'commandExecution',
       'id': 'cmd-1',
-      'command': 'echo hi',
+      'command': command,
       'cwd': Directory.current.path,
       'status': 'inProgress',
       'aggregatedOutput': null,
@@ -142,7 +182,7 @@ Future<void> _runTurn(
     'item': {
       'type': 'commandExecution',
       'id': 'cmd-1',
-      'command': 'echo hi',
+      'command': command,
       'cwd': Directory.current.path,
       'status': 'completed',
       'aggregatedOutput': 'hi\n',
@@ -171,10 +211,11 @@ Future<void> _runTurn(
   });
   await pause();
   if (!alive()) return;
+  final suffix = decision == null ? '' : '（审批=$decision）';
   notify('item/agentMessage/delta', {'itemId': 'msg-1', 'delta': '你好，'});
   notify('item/agentMessage/delta', {
     'itemId': 'msg-1',
-    'delta': 'Codex 回复：$prompt',
+    'delta': 'Codex 回复：$prompt$suffix',
   });
   await pause();
   if (!alive()) return;
