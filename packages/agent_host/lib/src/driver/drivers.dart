@@ -1,3 +1,4 @@
+import 'acp_driver.dart';
 import 'claude_driver.dart';
 import 'codex_driver.dart';
 import 'driver.dart';
@@ -10,4 +11,6 @@ List<AgentDriver> defaultDrivers() => const [
   ClaudeDriver(),
   CodexDriver(),
   PiDriver(),
+  AcpDriver(id: 'antigravity', name: 'Antigravity', executable: 'agy'),
+  AcpDriver(id: 'opencode', name: 'OpenCode', executable: 'opencode'),
 ];

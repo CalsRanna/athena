@@ -4,6 +4,7 @@
 library;
 
 export 'src/agent_host.dart';
+export 'src/driver/acp_driver.dart';
 export 'src/driver/claude_driver.dart';
 export 'src/driver/codex_driver.dart';
 export 'src/driver/pi_driver.dart';
