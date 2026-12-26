@@ -35,6 +35,10 @@ jobs:
         working-directory: tools/athena_lints
         run: dart test
 
+      - name: Test (tools/fake_agent)
+        working-directory: tools/fake_agent
+        run: dart test
+
       - name: Test (packages/core)
         working-directory: packages/core
         run: dart test
