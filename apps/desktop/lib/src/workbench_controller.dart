@@ -884,6 +884,27 @@ class WorkbenchController extends ChangeNotifier {
     return RemoteStatus.fromJson(jsonValueMap(result, r'$.remoteConfigure'));
   }
 
+  /// 检查是否有新版本可用。
+  Future<UpdateStatus> checkForUpdates() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(HostMethods.updateCheck, const {});
+    return UpdateStatus.fromJson(jsonValueMap(result, r'$.updateCheck'));
+  }
+
+  /// 保存一份问题报告并返回文件路径。
+  Future<ProblemReportResult> createProblemReport(
+    ProblemReportCreateParams params,
+  ) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.reportsCreate,
+      params.toJson(),
+    );
+    return ProblemReportResult.fromJson(
+      jsonValueMap(result, r'$.reportsCreate'),
+    );
+  }
+
   /// 列出 SSH 远程主机目标。
   Future<List<SshTargetInfo>> listSshTargets() async {
     if (!isConnected) throw StateError('未连接 daemon');

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:athena_core/athena_core.dart';
 import 'package:athena_desktop/src/command_risk.dart';
+import 'package:athena_desktop/src/theme_preference.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
 import 'package:athena_ui/athena_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr/qr.dart';
@@ -56,6 +58,7 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
   _PanelTab? _panelTab;
   bool _showPalette = false;
   bool _showOverview = false;
+  bool _showReport = false;
   final TextEditingController _paletteQuery = TextEditingController();
 
   @override
@@ -98,6 +101,41 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
     setState(() => _showPalette = false);
   }
 
+  void _openReport() {
+    setState(() => _showReport = true);
+  }
+
+  void _cycleTheme() {
+    final preferences = ThemePreferenceScope.maybeOf(context);
+    if (preferences == null) return;
+    preferences.cycle();
+    setState(() {});
+  }
+
+  Future<void> _checkUpdates() async {
+    try {
+      final status = await _controller.checkForUpdates();
+      if (!mounted) return;
+      final message = status.error != null
+          ? '检查更新失败：${status.error}'
+          : status.available
+          ? '发现新版本 ${status.latestVersion}（当前 ${status.currentVersion}）'
+          : '已是最新版本 ${status.currentVersion}';
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(message)));
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('检查更新失败：${formatPortErrorMessage(error)}')),
+      );
+    }
+  }
+
+  void _closeReport() {
+    if (!_showReport) return;
+    setState(() => _showReport = false);
+  }
+
   List<_PaletteAction> _paletteActions() {
     final controller = _controller;
     final actions = <_PaletteAction>[
@@ -132,6 +170,12 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
         label: '选择文件夹…',
         onRun: () => unawaited(controller.chooseProject()),
       ),
+      _PaletteAction(
+        label: '切换主题：${ThemePreferenceScope.maybeOf(context)?.label ?? '跟随系统'}',
+        onRun: _cycleTheme,
+      ),
+      _PaletteAction(label: '检查更新', onRun: () => unawaited(_checkUpdates())),
+      _PaletteAction(label: '报告问题…', onRun: _openReport),
       if (controller.selectedProjectPath != null)
         _PaletteAction(label: '清除工作目录', onRun: controller.clearProject),
       if (controller.isTurnRunning)
@@ -236,6 +280,13 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
                       onClose: _closePalette,
                     ),
                   ),
+                if (_showReport && connected)
+                  Positioned.fill(
+                    child: _ProblemReportDialog(
+                      controller: _controller,
+                      onClose: _closeReport,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -311,6 +362,154 @@ class _PaletteAction {
   final String label;
   final String? hint;
   final VoidCallback onRun;
+}
+
+class _ProblemReportDialog extends StatefulWidget {
+  const _ProblemReportDialog({required this.controller, required this.onClose});
+
+  final WorkbenchController controller;
+  final VoidCallback onClose;
+
+  @override
+  State<_ProblemReportDialog> createState() => _ProblemReportDialogState();
+}
+
+class _ProblemReportDialogState extends State<_ProblemReportDialog> {
+  final TextEditingController _title = TextEditingController();
+  final TextEditingController _details = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  String? _savedPath;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _details.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final title = _title.text.trim();
+    final details = _details.text.trim();
+    if (title.isEmpty || details.isEmpty) {
+      setState(() => _error = '请填写标题与详细描述');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _savedPath = null;
+    });
+    try {
+      final result = await widget.controller.createProblemReport(
+        ProblemReportCreateParams(
+          title: title,
+          details: details,
+          context: {
+            'platform': defaultTargetPlatform.name,
+            'version': athenaVersion,
+          },
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _savedPath = result.path;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    return Material(
+      color: colors.scrim,
+      child: Center(
+        child: Container(
+          width: AthenaSpacing.xxxl * 18,
+          padding: const EdgeInsets.all(AthenaSpacing.lg),
+          decoration: BoxDecoration(
+            color: colors.bgSurface,
+            borderRadius: BorderRadius.circular(AthenaRadius.xl),
+            border: Border.all(
+              color: colors.borderStrong,
+              width: AthenaSize.borderWidth,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '报告问题',
+                style: AthenaTextStyles.title.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              Text(
+                '报告会保存到本地 daemon 数据目录（~/.athena/reports），不会自动上传。',
+                style: caption,
+              ),
+              const SizedBox(height: AthenaSpacing.md),
+              if (_error != null) _PanelError(text: _error!),
+              _panelTextField(
+                context,
+                key: const ValueKey('report-title'),
+                controller: _title,
+                hint: '问题标题',
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              _panelTextField(
+                context,
+                key: const ValueKey('report-details'),
+                controller: _details,
+                hint: '复现步骤、期望结果与实际结果',
+                minLines: 4,
+                maxLines: 8,
+              ),
+              if (_savedPath != null) ...[
+                const SizedBox(height: AthenaSpacing.sm),
+                Text(
+                  '报告已保存：$_savedPath',
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.success,
+                  ),
+                ),
+              ],
+              const SizedBox(height: AthenaSpacing.md),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  _ActionButton(
+                    key: const ValueKey('report-cancel'),
+                    label: '取消',
+                    onTap: widget.onClose,
+                  ),
+                  const SizedBox(width: AthenaSpacing.xs),
+                  _ActionButton(
+                    key: const ValueKey('report-submit'),
+                    label: _busy ? '保存中…' : '保存报告',
+                    primary: true,
+                    onTap: _busy ? () {} : () => unawaited(_submit()),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _CommandPalette extends StatelessWidget {

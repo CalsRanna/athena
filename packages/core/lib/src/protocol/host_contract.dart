@@ -115,6 +115,10 @@ abstract final class HostMethods {
   static const String sshTunnelOpen = 'ssh.tunnel.open';
   static const String sshTunnelClose = 'ssh.tunnel.close';
   static const String sshDeploy = 'ssh.deploy';
+
+  // 支持与问题报告。
+  static const String reportsCreate = 'reports.create';
+  static const String updateCheck = 'update.check';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

@@ -1,0 +1,64 @@
+name: Release builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: macos
+            artifact: athena-macos
+          - os: ubuntu-latest
+            target: linux
+            artifact: athena-linux
+          - os: windows-latest
+            target: windows
+            artifact: athena-windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+
+      - name: Pub get (workspace)
+        run: flutter pub get
+
+      - name: Build desktop release
+        working-directory: apps/desktop
+        run: flutter build ${{ matrix.target }} --release
+
+      - name: Package macOS
+        if: matrix.target == 'macos'
+        run: |
+          cd apps/desktop/build/macos/Build/Products/Release
+          zip -ry "$GITHUB_WORKSPACE/${{ matrix.artifact }}.zip" athena_desktop.app 2>/dev/null || zip -ry "$GITHUB_WORKSPACE/${{ matrix.artifact }}.zip" *.app
+
+      - name: Package Linux
+        if: matrix.target == 'linux'
+        run: |
+          cd apps/desktop/build/linux/x64/release/bundle
+          tar -czf "$GITHUB_WORKSPACE/${{ matrix.artifact }}.tar.gz" .
+
+      - name: Package Windows
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path apps/desktop/build/windows/x64/runner/Release/* -DestinationPath "${{ matrix.artifact }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.*
+          if-no-files-found: error

@@ -36,6 +36,8 @@ class DaemonServer {
     required this._relayUrl,
     required this._relayToken,
     required this._sshTargets,
+    required this._reportsDir,
+    required this._updateFeedPath,
   });
 
   static Future<DaemonServer> start({
@@ -59,6 +61,8 @@ class DaemonServer {
     String? relayToken,
     SshTargetManager? sshTargets,
     String? sshTargetsPath,
+    String? reportsDir,
+    String? updateFeedPath,
   }) async {
     final http = await HttpServer.bind(host, port);
     final registry =
@@ -111,6 +115,9 @@ class DaemonServer {
       relayUrl: relayUrl,
       relayToken: relayToken,
       sshTargets: targets,
+      reportsDir:
+          reportsDir ?? '${athenaHome()}${Platform.pathSeparator}reports',
+      updateFeedPath: updateFeedPath,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -141,6 +148,9 @@ class DaemonServer {
   String? _relayToken;
   RemoteHost? _remote;
   final SshTargetManager _sshTargets;
+  final String _reportsDir;
+  final String? _updateFeedPath;
+  int _reportSequence = 0;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
   final ComputerTools _computerTools = ComputerTools();
@@ -292,6 +302,121 @@ class DaemonServer {
     }
     _send(socket, response);
   }
+
+  Future<ProblemReportResult> _createReport(
+    ProblemReportCreateParams params,
+  ) async {
+    final title = params.title.trim();
+    final details = params.details.trim();
+    if (title.isEmpty || details.isEmpty) {
+      throw const HostException(PortErrorCode.invalidParams, '问题报告需要标题与详细描述');
+    }
+    final now = _nowMillis();
+    final id = 'r-${now.toRadixString(36)}-${++_reportSequence}';
+    final directory = Directory(_reportsDir);
+    await directory.create(recursive: true);
+    final file = File('${directory.path}${Platform.pathSeparator}$id.md');
+    final buffer = StringBuffer()
+      ..writeln('# $title')
+      ..writeln()
+      ..writeln('- id: $id')
+      ..writeln(
+        '- time: ${DateTime.fromMillisecondsSinceEpoch(now).toIso8601String()}',
+      )
+      ..writeln('- athena: $athenaVersion');
+    for (final entry in params.context.entries) {
+      buffer.writeln('- ${entry.key}: ${entry.value}');
+    }
+    buffer
+      ..writeln()
+      ..writeln(details);
+    await file.writeAsString(buffer.toString(), flush: true);
+    return ProblemReportResult(id: id, path: file.path, createdAt: now);
+  }
+
+  Future<UpdateStatus> _checkUpdate() async {
+    final source =
+        _updateFeedPath ??
+        Platform.environment['ATHENA_UPDATE_FEED'] ??
+        '${athenaHome()}${Platform.pathSeparator}update_feed.json';
+    try {
+      final String raw;
+      if (source.startsWith('http://') || source.startsWith('https://')) {
+        final client = HttpClient();
+        try {
+          final request = await client.getUrl(Uri.parse(source));
+          final response = await request.close().timeout(
+            const Duration(seconds: 10),
+          );
+          if (response.statusCode != 200) {
+            return UpdateStatus(
+              currentVersion: athenaVersion,
+              latestVersion: null,
+              available: false,
+              notes: null,
+              url: null,
+              error: '更新源返回 HTTP ${response.statusCode}',
+            );
+          }
+          raw = await response.transform(utf8.decoder).join();
+        } finally {
+          client.close(force: true);
+        }
+      } else {
+        final file = File(source);
+        if (!await file.exists()) {
+          return UpdateStatus(
+            currentVersion: athenaVersion,
+            latestVersion: null,
+            available: false,
+            notes: null,
+            url: null,
+            error: '未找到更新源：$source',
+          );
+        }
+        raw = await file.readAsString();
+      }
+      final decoded = jsonValueMap(jsonDecode(raw), 'update feed');
+      final latest = jsonString(decoded, 'version');
+      final notes = jsonStringOrNull(decoded, 'notes');
+      final url = jsonStringOrNull(decoded, 'url');
+      return UpdateStatus(
+        currentVersion: athenaVersion,
+        latestVersion: latest,
+        available: _isNewerVersion(latest, athenaVersion),
+        notes: notes,
+        url: url,
+        error: null,
+      );
+    } on Object catch (error) {
+      return UpdateStatus(
+        currentVersion: athenaVersion,
+        latestVersion: null,
+        available: false,
+        notes: null,
+        url: null,
+        error: formatPortErrorMessage(error),
+      );
+    }
+  }
+
+  bool _isNewerVersion(String candidate, String current) {
+    List<int> parts(String value) => value
+        .split(RegExp(r'[.+-]'))
+        .map((part) => int.tryParse(part) ?? 0)
+        .toList(growable: false);
+    final a = parts(candidate);
+    final b = parts(current);
+    final length = a.length > b.length ? a.length : b.length;
+    for (var index = 0; index < length; index++) {
+      final left = index < a.length ? a[index] : 0;
+      final right = index < b.length ? b[index] : 0;
+      if (left != right) return left > right;
+    }
+    return false;
+  }
+
+  int _nowMillis() => DateTime.now().millisecondsSinceEpoch;
 
   Future<RemoteHost> _ensureRemote() async {
     final existing = _remote;
@@ -737,6 +862,11 @@ class DaemonServer {
           SshTargetIdParams.fromJson(params).id,
         );
         return result.toJson();
+      case HostMethods.reportsCreate:
+        return (await _createReport(ProblemReportCreateParams.fromJson(params)))
+            .toJson();
+      case HostMethods.updateCheck:
+        return (await _checkUpdate()).toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:

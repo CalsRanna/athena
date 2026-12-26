@@ -1300,6 +1300,51 @@ void main() {
     );
   });
 
+  test('saves a problem report', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.reportsCreate] = (params) {
+      final map = params! as Map;
+      expect(map['title'], '崩溃');
+      expect(map['details'], '复现步骤');
+      expect((map['context']! as Map)['platform'], 'test');
+      return const ProblemReportResult(
+        id: 'r-1',
+        path: '/tmp/reports/r-1.md',
+        createdAt: 1,
+      ).toJson();
+    };
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    final result = await controller.createProblemReport(
+      const ProblemReportCreateParams(
+        title: '崩溃',
+        details: '复现步骤',
+        context: {'platform': 'test'},
+      ),
+    );
+    expect(result.path, '/tmp/reports/r-1.md');
+  });
+
+  test('checks for updates', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    connection.handlers[HostMethods.updateCheck] = (_) => const UpdateStatus(
+      currentVersion: '0.1.0',
+      latestVersion: '0.2.0',
+      available: true,
+      notes: '修复若干问题',
+      url: 'https://example.com/release',
+      error: null,
+    ).toJson();
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    final status = await controller.checkForUpdates();
+    expect(status.available, isTrue);
+    expect(status.latestVersion, '0.2.0');
+    expect(status.notes, '修复若干问题');
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

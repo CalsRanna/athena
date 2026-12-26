@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:athena_core/athena_core.dart';
 import 'package:athena_desktop/main.dart';
+import 'package:athena_desktop/src/theme_preference.dart';
 import 'package:athena_desktop/src/daemon_client.dart';
 import 'package:athena_desktop/src/workbench_controller.dart';
 import 'package:athena_desktop/ui/athena_workbench_page.dart';
@@ -65,6 +67,7 @@ SessionSnapshot _snapshot(String id, String title) => SessionSnapshot(
 class _PaletteConnection implements DaemonConnection {
   final _events = StreamController<HostEvent>.broadcast();
   final _closed = StreamController<void>.broadcast();
+  final List<(String, Object?)> requests = [];
 
   @override
   Stream<HostEvent> get events => _events.stream;
@@ -80,6 +83,7 @@ class _PaletteConnection implements DaemonConnection {
 
   @override
   Future<Object?> request(String method, Object? params) async {
+    requests.add((method, params));
     switch (method) {
       case HostMethods.agentsList:
         return [
@@ -97,6 +101,15 @@ class _PaletteConnection implements DaemonConnection {
       case HostMethods.sessionsWatch:
       case HostMethods.sessionsUnwatch:
         return null;
+      case HostMethods.reportsCreate:
+        final map = (params! as Map).cast<String, Object?>();
+        expect(map['title'], '崩溃');
+        expect(map['details'], '复现步骤');
+        return const ProblemReportResult(
+          id: 'r-1',
+          path: '/tmp/reports/r-1.md',
+          createdAt: 1,
+        ).toJson();
       default:
         throw StateError('Unhandled method: $method');
     }
@@ -166,5 +179,72 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('搜索命令或会话…'), findsNothing);
+  });
+
+  testWidgets('cycles theme and submits a problem report', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = ThemePreferenceController(
+      storePath:
+          '${Directory.systemTemp.path}/athena-test-prefs-'
+          '${DateTime.now().microsecondsSinceEpoch}.json',
+    );
+    addTearDown(prefs.dispose);
+    final connection = _PaletteConnection();
+    final controller = WorkbenchController(
+      connection: connection,
+      locateDaemon: () async => _endpoint,
+      pickProject: () async => null,
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      AthenaApp(
+        home: AthenaWorkbenchPage(controller: controller),
+        themeController: prefs,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.pumpAndSettle();
+    expect(find.text('切换主题：跟随系统'), findsOneWidget);
+    await tester.tap(find.text('切换主题：跟随系统'));
+    await tester.pumpAndSettle();
+    expect(prefs.mode, ThemeMode.light);
+    expect(prefs.label, '浅色');
+
+    await tester.tap(find.text('命令面板 ⌘K'));
+    await tester.pumpAndSettle();
+    expect(find.text('切换主题：浅色'), findsOneWidget);
+    await tester.tap(find.text('报告问题…'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('report-title')), '崩溃');
+    await tester.enterText(
+      find.byKey(const ValueKey('report-details')),
+      '复现步骤',
+    );
+    await tester.tap(find.byKey(const ValueKey('report-submit')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('/tmp/reports/r-1.md'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('report-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('报告问题'), findsNothing);
+  });
+
+  test('theme preference persists to disk', () async {
+    final temp = await Directory.systemTemp.createTemp('athena-prefs-');
+    addTearDown(() => temp.delete(recursive: true));
+    final path = '${temp.path}/desktop_prefs.json';
+    final first = ThemePreferenceController(storePath: path);
+    addTearDown(first.dispose);
+    await first.load();
+    await first.setMode(ThemeMode.dark);
+    expect(await File(path).readAsString(), contains('"themeMode":"dark"'));
+    final reloaded = ThemePreferenceController(storePath: path);
+    addTearDown(reloaded.dispose);
+    await reloaded.load();
+    expect(reloaded.mode, ThemeMode.dark);
   });
 }

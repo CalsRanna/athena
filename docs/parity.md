@@ -20,7 +20,7 @@
 | 多分屏（最多九格） | `src/renderer` | `apps/desktop`、`ui` | 已对齐 |
 | 统一右侧面板 | `src/renderer` | `ui` | 已对齐 |
 | 命令面板与全局搜索 | `src/renderer` | `ui` | 已对齐 |
-| 主题与 i18n | `src/renderer/src/styles`、`src/shared/locales` | `ui`、`core` | 未开始 |
+| 主题与 i18n | `src/renderer/src/styles`、`src/shared/locales` | `ui`、`core`、`apps/desktop` | 进行中 |
 
 ## Git 与终端
 
@@ -54,4 +54,4 @@
 |---|---|---|---|
 | E2EE 配对、LAN / SSH / relay | `src/remote-host` | `remote_host` | 已对齐 |
 | Web 客户端与移动端 | `src/renderer/web` | `remote_host` | 已对齐 |
-| 打包、签名与自动更新 | `electron-builder.yml` | `apps/desktop` | 未开始 |
+| 打包、签名与自动更新 | `electron-builder.yml` | `apps/desktop`、`daemon` | 进行中 |

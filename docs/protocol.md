@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 82 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart`、`remote_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 84 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart`、`remote_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -40,7 +40,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `bots.list/create/update/delete`、`marketplace.list/install`；`tools.list`、
   `browser.navigate/click/back/snapshot`、`devices.list`、`computer.screenshot`；
   `remote.status`、`remote.createPairing`、`remote.cancelPairing`、`remote.configure`；
-  `ssh.targets.list/create/delete/test`、`ssh.tunnel.open/close`、`ssh.deploy`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `ssh.targets.list/create/delete/test`、`ssh.tunnel.open/close`、`ssh.deploy`、
+  `reports.create`、`update.check`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -213,6 +214,20 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - `computer.screenshot`：macOS 调用 `screencapture -x` 保存 PNG 并返回路径；其他平台报错。
 - `tools.list`：列出 browser / devices / computer / remote-desktop 四项工具及可用状态；
   Remote Desktop 暂未实现（计划随 M8 远程通道提供）。
+
+### 问题报告、更新检查与桌面偏好
+
+- `reports.create`（`ProblemReportCreateParams`：`title`、`details`、可选 `context` map）
+  把报告写成 Markdown 保存到 `<athenaHome>/reports/<id>.md`，返回 `ProblemReportResult {id, path, createdAt}`；
+  不自动上传。桌面端命令面板「报告问题…」打开对话框，提交后显示保存路径。
+- `update.check`：读取更新源（`ATHENA_UPDATE_FEED` 环境变量、daemon `updateFeedPath`
+  或 `<athenaHome>/update_feed.json`，或 `http(s)://` URL），解析
+  `{version, notes?, url?}` 并与 `athenaVersion` 做分段数字比较，返回 `UpdateStatus`
+  （`currentVersion`、`latestVersion`、`available`、`notes`、`url`、`error`）。
+  桌面端命令面板「检查更新」调用并提示结果；下载与安装尚未实现。
+- 桌面主题偏好保存在 `<athenaHome>/desktop_prefs.json` 的 `themeMode`
+  （`system` / `light` / `dark`），由 `ThemePreferenceController` 管理；命令面板
+  「切换主题：…」在跟随系统 / 浅色 / 深色间循环。
 
 ### 插话、分叉与子会话
 
