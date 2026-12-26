@@ -5,6 +5,7 @@ import 'package:athena_agent_host/athena_agent_host.dart';
 import 'package:athena_core/athena_core.dart';
 
 import 'discovery.dart';
+import 'exporters.dart';
 
 /// Artifacts 存储：版本化制品、评论、导出与发布。
 class ArtifactStore {
@@ -213,6 +214,123 @@ class ArtifactStore {
     _comments[comment.id] = updated;
     await _persist();
     return updated;
+  }
+
+  /// 导出一个版本为文件（pptx / docx / html）。
+  Future<ArtifactExportResult> export(ArtifactExportParams params) async {
+    final artifact = _requireArtifact(params.id);
+    final version = _findVersion(
+      artifact,
+      params.version ?? artifact.currentVersion,
+    );
+    final format = params.format.toLowerCase();
+    final String extension;
+    final List<int> bytes;
+    switch (format) {
+      case 'pptx':
+        if (artifact.kind != ArtifactKind.slides) {
+          throw const HostException(
+            PortErrorCode.invalidParams,
+            '只有幻灯片制品可以导出 PPTX',
+          );
+        }
+        bytes = buildPptx(artifact.title, parseSlides(version.content));
+        extension = 'pptx';
+      case 'docx':
+        if (artifact.kind != ArtifactKind.document) {
+          throw const HostException(
+            PortErrorCode.invalidParams,
+            '只有文档制品可以导出 DOCX',
+          );
+        }
+        final markdown = version.content['markdown'];
+        bytes = buildDocx(artifact.title, markdown is String ? markdown : '');
+        extension = 'docx';
+      case 'html':
+        bytes = utf8.encode(renderArtifactHtml(artifact, version));
+        extension = 'html';
+      default:
+        throw HostException(
+          PortErrorCode.invalidParams,
+          '不支持的导出格式：${params.format}',
+        );
+    }
+    final directory = Directory(exportDir);
+    await directory.create(recursive: true);
+    final fileName =
+        '${_sanitizeFileName(artifact.title)}-v${version.version}.$extension';
+    final file = File('${directory.path}${Platform.pathSeparator}$fileName');
+    await file.writeAsBytes(bytes, flush: true);
+    return ArtifactExportResult(
+      format: format,
+      fileName: fileName,
+      path: file.path,
+      sizeBytes: bytes.length,
+    );
+  }
+
+  /// 发布一个版本的静态 HTML，返回相对访问路径 `/p/<id>`（daemon 会补全主机与端口）。
+  Future<ArtifactPublishResult> publish(ArtifactPublishParams params) async {
+    final artifact = _requireArtifact(params.id);
+    final version = _findVersion(
+      artifact,
+      params.version ?? artifact.currentVersion,
+    );
+    final directory = Directory(publishedDir);
+    await directory.create(recursive: true);
+    final file = File(
+      '${directory.path}${Platform.pathSeparator}${artifact.id}.html',
+    );
+    await file.writeAsString(
+      renderArtifactHtml(artifact, version),
+      flush: true,
+    );
+    final now = _now();
+    _artifacts[artifact.id] = artifact.copyWith(
+      publishedVersion: version.version,
+      publishedAt: now,
+    );
+    await _persist();
+    return ArtifactPublishResult(
+      url: '/p/${artifact.id}',
+      version: version.version,
+      publishedAt: now,
+    );
+  }
+
+  /// 取消发布并删除静态文件。
+  Future<void> unpublish(String id) async {
+    final artifact = _requireArtifact(id);
+    final file = File(
+      '$publishedDir${Platform.pathSeparator}${artifact.id}.html',
+    );
+    if (await file.exists()) await file.delete();
+    _artifacts[id] = artifact.copyWith(clearPublished: true);
+    await _persist();
+  }
+
+  /// 读取已发布页面的 HTML；不存在或 id 非法时为 null。
+  Future<String?> publishedHtml(String publishId) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(publishId)) return null;
+    final file = File('$publishedDir${Platform.pathSeparator}$publishId.html');
+    if (!await file.exists()) return null;
+    return file.readAsString();
+  }
+
+  ArtifactVersion _findVersion(Artifact artifact, int version) {
+    for (final item in artifact.versions) {
+      if (item.version == version) return item;
+    }
+    throw HostException(
+      PortErrorCode.notFound,
+      'No such artifact version: $version',
+    );
+  }
+
+  String _sanitizeFileName(String value) {
+    final cleaned = value.trim().replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '-');
+    final trimmed = cleaned.replaceAll(RegExp(r'^-+|-+$'), '');
+    return trimmed.isEmpty ? 'artifact' : trimmed;
   }
 
   Artifact _requireArtifact(String id) {

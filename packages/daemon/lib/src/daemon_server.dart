@@ -119,6 +119,10 @@ class DaemonServer {
       await request.response.close();
       return;
     }
+    if (request.method == 'GET' && request.uri.path.startsWith('/p/')) {
+      await _servePublished(request);
+      return;
+    }
     if (request.uri.path != '/ws') {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
@@ -154,6 +158,23 @@ class DaemonServer {
       onError: (Object _) => _sockets.remove(socket),
       cancelOnError: true,
     );
+  }
+
+  Future<void> _servePublished(HttpRequest request) async {
+    final id = request.uri.path.substring('/p/'.length);
+    final html = await _artifacts.publishedHtml(id);
+    if (html == null) {
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+      return;
+    }
+    request.response.headers.contentType = ContentType(
+      'text',
+      'html',
+      charset: 'utf-8',
+    );
+    request.response.write(html);
+    await request.response.close();
   }
 
   void _handleMessage(WebSocket socket, Object? data) {
@@ -384,6 +405,23 @@ class DaemonServer {
           ArtifactCommentResolveParams.fromJson(params),
         );
         return comment.toJson();
+      case HostMethods.artifactsExport:
+        final result = await _artifacts.export(
+          ArtifactExportParams.fromJson(params),
+        );
+        return result.toJson();
+      case HostMethods.artifactsPublish:
+        final result = await _artifacts.publish(
+          ArtifactPublishParams.fromJson(params),
+        );
+        return ArtifactPublishResult(
+          url: 'http://$_host:${_http.port}${result.url}',
+          version: result.version,
+          publishedAt: result.publishedAt,
+        ).toJson();
+      case HostMethods.artifactsUnpublish:
+        await _artifacts.unpublish(ArtifactIdParams.fromJson(params).id);
+        return null;
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:

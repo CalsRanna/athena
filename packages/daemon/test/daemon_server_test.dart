@@ -321,6 +321,71 @@ void main() {
     expect(jsonValueList(after, r'$'), isEmpty);
   });
 
+  test('serves published artifacts over HTTP', () async {
+    final socket = await WebSocket.connect(
+      server.wsUri.toString(),
+      headers: {'Authorization': 'Bearer ${server.token}'},
+    );
+    final client = _TestClient(socket);
+    addTearDown(client.close);
+
+    final createdRaw = await client.request(
+      HostMethods.artifactsCreate,
+      const ArtifactCreateParams(
+        title: '发布测试',
+        kind: ArtifactKind.slides,
+        content: {
+          'slides': [
+            {
+              'title': '第一页',
+              'bullets': ['hello'],
+            },
+          ],
+        },
+      ).toJson(),
+    );
+    final artifact = Artifact.fromJson(
+      jsonValueMap(createdRaw, r'$.artifactsCreate'),
+    );
+
+    final exportRaw = await client.request(
+      HostMethods.artifactsExport,
+      ArtifactExportParams(id: artifact.id, format: 'pptx').toJson(),
+    );
+    final export = ArtifactExportResult.fromJson(
+      jsonValueMap(exportRaw, r'$.artifactsExport'),
+    );
+    expect(export.format, 'pptx');
+    expect(await File(export.path).exists(), isTrue);
+
+    final publishRaw = await client.request(
+      HostMethods.artifactsPublish,
+      ArtifactPublishParams(id: artifact.id).toJson(),
+    );
+    final published = ArtifactPublishResult.fromJson(
+      jsonValueMap(publishRaw, r'$.artifactsPublish'),
+    );
+    expect(published.url, startsWith('http://127.0.0.1:'));
+    expect(published.url, endsWith('/p/${artifact.id}'));
+
+    final httpClient = HttpClient();
+    addTearDown(httpClient.close);
+    final response = await (await httpClient.getUrl(Uri.parse(published.url)))
+        .close();
+    expect(response.statusCode, 200);
+    final body = await response.transform(utf8.decoder).join();
+    expect(body, contains('<h1>第一页</h1>'));
+
+    await client.request(
+      HostMethods.artifactsUnpublish,
+      ArtifactIdParams(id: artifact.id).toJson(),
+    );
+    final missing = await (await httpClient.getUrl(Uri.parse(published.url)))
+        .close();
+    expect(missing.statusCode, 404);
+    await missing.drain<void>();
+  });
+
   test('discovers and removes the daemon endpoint file', () async {
     final directory = await Directory.systemTemp.createTemp('athena-test-');
     addTearDown(() => directory.delete(recursive: true));
