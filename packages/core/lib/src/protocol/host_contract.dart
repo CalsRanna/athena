@@ -17,6 +17,7 @@ abstract final class HostMethods {
   static const String agentsList = 'agents.list';
   static const String sessionsList = 'sessions.list';
   static const String sessionsCreate = 'sessions.create';
+  static const String sessionsFork = 'sessions.fork';
   static const String sessionsOpen = 'sessions.open';
   static const String sessionsSnapshot = 'sessions.snapshot';
   static const String sessionsWatch = 'sessions.watch';
@@ -283,6 +284,35 @@ class SessionsCreateParams {
     ...withOptional({}, 'title', title),
     ...withOptional({}, 'language', language),
     ...withOptional({}, 'requestId', requestId),
+  };
+}
+
+/// `sessions.fork` 参数：从已有会话分叉出一个继承线程记录的新会话。
+class SessionsForkParams {
+  const SessionsForkParams({required this.sessionId, this.title, this.prompt});
+
+  factory SessionsForkParams.fromJson(JsonMap json) => SessionsForkParams(
+    sessionId: jsonString(json, 'sessionId'),
+    title: jsonStringOrNull(json, 'title'),
+    prompt: jsonListOrNull(json, 'prompt')
+        ?.map((item) => UserContent.fromJson(jsonValueMap(item, r'$.prompt[]')))
+        .toList(growable: false),
+  );
+
+  final String sessionId;
+  final String? title;
+
+  /// 分叉后立即发送的首条消息。
+  final List<UserContent>? prompt;
+
+  JsonMap toJson() => {
+    'sessionId': sessionId,
+    ...withOptional({}, 'title', title),
+    ...withOptional(
+      {},
+      'prompt',
+      prompt?.map((content) => content.toJson()).toList(),
+    ),
   };
 }
 

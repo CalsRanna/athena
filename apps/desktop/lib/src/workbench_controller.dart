@@ -277,6 +277,31 @@ class WorkbenchController extends ChangeNotifier {
     }
   }
 
+  /// 从当前会话分叉出新会话，优先在新窗格中打开。
+  Future<void> forkSession({String? paneKey}) async {
+    if (!isConnected) return;
+    final target = paneByKey(paneKey) ?? activePane;
+    final source = target.snapshot;
+    if (source == null) return;
+    actionError = null;
+    try {
+      final result = await _connection.request(
+        HostMethods.sessionsFork,
+        SessionsForkParams(sessionId: source.session.id).toJson(),
+      );
+      final summary = SessionSummary.fromJson(jsonValueMap(result, r'$.fork'));
+      _upsertSummary(summary);
+      if (panes.length < maxPanes) {
+        await addPane(sessionId: summary.id);
+      } else {
+        await selectSession(summary.id, paneKey: target.key);
+      }
+    } on Object catch (error) {
+      actionError = formatPortErrorMessage(error);
+      notifyListeners();
+    }
+  }
+
   /// 把 [sessionId] 加载到指定（或活动）窗格；会话已在其他窗格时切换到那个窗格。
   Future<void> selectSession(String sessionId, {String? paneKey}) async {
     if (!isConnected) return;

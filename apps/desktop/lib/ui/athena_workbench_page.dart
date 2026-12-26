@@ -84,6 +84,11 @@ class _AthenaWorkbenchPageState extends State<AthenaWorkbenchPage> {
         hint: '最多 ${WorkbenchController.maxPanes} 格',
         onRun: () => unawaited(controller.addPane()),
       ),
+      if (controller.selectedSessionId != null)
+        _PaletteAction(
+          label: '分叉当前会话',
+          onRun: () => unawaited(controller.forkSession()),
+        ),
       _PaletteAction(
         label: _showOverview ? '返回工作台' : '打开总览',
         onRun: _toggleOverview,
@@ -1243,6 +1248,15 @@ class _SessionPaneState extends State<_SessionPane> {
                         ),
                         if (!compact) ...[
                           const SizedBox(width: AthenaSpacing.xs),
+                          _ActionButton(
+                            label: '分叉',
+                            onTap: () => unawaited(
+                              widget.controller.forkSession(
+                                paneKey: widget.pane.key,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AthenaSpacing.xs),
                           Text(
                             sessionStatusLabel(snapshot.session.status),
                             style: AthenaTextStyles.caption.copyWith(
@@ -1296,6 +1310,8 @@ class _SessionPaneState extends State<_SessionPane> {
                           ),
                           child: _EntryView(
                             entry: entry,
+                            onOpenSession: (sessionId) =>
+                                unawaited(controller.selectSession(sessionId)),
                             onRespondPermission: (requestId, optionId) =>
                                 unawaited(
                                   controller.respondPermission(
@@ -1618,11 +1634,13 @@ class _Composer extends StatelessWidget {
 class _EntryView extends StatelessWidget {
   const _EntryView({
     required this.entry,
+    required this.onOpenSession,
     required this.onRespondPermission,
     required this.onRespondQuestions,
   });
 
   final ThreadEntry entry;
+  final ValueChanged<String> onOpenSession;
   final PermissionResponder onRespondPermission;
   final QuestionResponder onRespondQuestions;
 
@@ -1637,7 +1655,13 @@ class _EntryView extends StatelessWidget {
         onRespondPermission: onRespondPermission,
         onRespondQuestions: onRespondQuestions,
       ),
-      SubagentEntry entry => _CaptionLine(text: '子会话：${entry.sessionId}'),
+      SubagentEntry entry => Align(
+        alignment: Alignment.centerLeft,
+        child: _ActionButton(
+          label: '打开子会话 ${entry.sessionId}',
+          onTap: () => onOpenSession(entry.sessionId),
+        ),
+      ),
       PlanEntry entry => _PlanCard(entry: entry),
       NoticeEntry entry => _NoticeCard(entry: entry),
       CompactionEntry() => const _CaptionLine(text: '上下文已压缩'),

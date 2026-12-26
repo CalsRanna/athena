@@ -171,6 +171,11 @@ class DaemonServer {
           SessionsCreateParams.fromJson(params),
         );
         return summary.toJson();
+      case HostMethods.sessionsFork:
+        final summary = await _agentHost.forkSession(
+          SessionsForkParams.fromJson(params),
+        );
+        return summary.toJson();
       case HostMethods.sessionsOpen:
         return _agentHost
             .openSession(SessionIdParams.fromJson(params).sessionId)

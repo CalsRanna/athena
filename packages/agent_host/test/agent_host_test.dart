@@ -224,6 +224,78 @@ void main() {
     );
   });
 
+  test('forks a session with its thread history', () async {
+    final events = <HostEvent>[];
+    late SessionSummary source;
+    await _waitForTurnEnd(host.events, () async {
+      source = await host.createSession(
+        const SessionsCreateParams(
+          agentId: 'fake',
+          projectPath: null,
+          prompt: [TextUserContent(text: 'original')],
+        ),
+      );
+    }, events);
+    final original = host.openSession(source.id);
+
+    final forked = await host.forkSession(
+      SessionsForkParams(sessionId: source.id),
+    );
+    expect(forked.id, isNot(source.id));
+    expect(forked.parentId, source.id);
+    expect(forked.title, original.session.title);
+    expect(forked.status, SessionStatus.ready);
+
+    final forkedSnapshot = host.openSession(forked.id);
+    expect(
+      forkedSnapshot.entries.map((entry) => entry.kind).toList(),
+      original.entries.map((entry) => entry.kind).toList(),
+    );
+    expect(
+      (forkedSnapshot.entries.first as UserEntry).content.single,
+      isA<TextUserContent>().having((item) => item.text, 'text', 'original'),
+    );
+
+    // 分叉出来的会话可以继续对话，且不影响原会话。
+    await _waitForTurnEnd(host.events, () async {
+      await host.prompt(forked.id, const [TextUserContent(text: 'branch')]);
+    }, events);
+    expect(
+      host
+          .openSession(forked.id)
+          .entries
+          .whereType<UserEntry>()
+          .last
+          .content
+          .single,
+      isA<TextUserContent>().having((item) => item.text, 'text', 'branch'),
+    );
+    expect(
+      host.openSession(source.id).entries.whereType<UserEntry>(),
+      hasLength(1),
+    );
+  });
+
+  test('attaches a subagent entry to the parent session', () async {
+    final parent = await host.createSession(
+      const SessionsCreateParams(agentId: 'fake', projectPath: '/tmp/project'),
+    );
+    final child = await host.createSession(
+      SessionsCreateParams(
+        agentId: 'fake',
+        projectPath: '/tmp/project',
+        parentId: parent.id,
+      ),
+    );
+
+    final entry = host
+        .openSession(parent.id)
+        .entries
+        .whereType<SubagentEntry>()
+        .single;
+    expect(entry.sessionId, child.id);
+  });
+
   test('reports a failed driver start and keeps the session usable', () async {
     final failingHost = AgentHost(drivers: {'broken': _FailingDriver()});
     addTearDown(failingHost.close);

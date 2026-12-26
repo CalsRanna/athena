@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 9 个方法（`agents.list` 与 8 个会话方法）；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 10 个方法（`agents.list` 与 `sessions.*`）；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -28,7 +28,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - 帧格式：WebSocket 文本帧承载 `ToPortMessage` / `FromPortMessage` 的 JSON；事件经
   `PortEvent` 广播。
 - daemon 已实现的 Host 方法：`agents.list`（返回 `AgentInfo[]`，含 PATH 可执行文件检测）、
-  `sessions.list`、`sessions.create`、`sessions.open`、
+  `sessions.list`、`sessions.create`、`sessions.fork`、`sessions.open`、
   `sessions.snapshot`、`sessions.watch`、`sessions.unwatch`、`sessions.prompt`、
   `sessions.cancel`、`permissions.respond`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
@@ -70,6 +70,16 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 与每个选项的一键按钮。Pi 与 Fake Agent 当前没有权限门控。
 
 `HostMethods.permissionsRespond = 'permissions.respond'`，参数 `PermissionsRespondParams`。
+
+### 插话、分叉与子会话
+
+- 回合进行中调用 `sessions.prompt` 时消息不报 `busy`，而是作为插话立即加入线程
+  （`UserEntry.steered = true`），当前回合结束后自动作为下一回合发送。
+- `sessions.fork`（`SessionsForkParams`：`sessionId`、可选 `title`、`prompt`）从已有会话
+  复制线程记录并启动一个绑定新驱动会话的分叉会话，`parentId` 指向原会话；
+  原会话不受影响。
+- `sessions.create` 带 `parentId` 时，父会话线程追加一条 `SubagentEntry` 指向子会话，
+  客户端可点击打开；Fork 只记录 `parentId`，不会添加子会话条目。
 
 ## 暂未移植
 

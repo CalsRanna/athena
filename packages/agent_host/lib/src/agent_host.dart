@@ -84,37 +84,99 @@ class AgentHost {
         'Unknown agent: ${params.agentId}',
       );
     }
+    final session = await _spawnSession(
+      driver: driver,
+      agentId: params.agentId,
+      projectPath: params.projectPath,
+      title: params.title,
+      parentId: params.parentId,
+      origin: SessionOrigin.user,
+    );
+
+    // 带 parentId 的会话作为子会话挂到父会话线程里。
+    final parentId = params.parentId;
+    if (parentId != null) {
+      final parent = _sessions[parentId];
+      if (parent != null) _attachSubagent(parent, session.id);
+    }
+
+    _scheduleInitialPrompt(session, params.prompt);
+    return _summaryOf(session);
+  }
+
+  /// 从已有会话分叉出一个新会话，继承线程记录并绑定新的 Agent 会话。
+  Future<SessionSummary> forkSession(SessionsForkParams params) async {
+    final source = _requireSession(params.sessionId);
+    final driver = _drivers[source.agentId];
+    if (driver == null) {
+      throw HostException(
+        PortErrorCode.invalidParams,
+        'Unknown agent: ${source.agentId}',
+      );
+    }
+    final session = await _spawnSession(
+      driver: driver,
+      agentId: source.agentId,
+      projectPath: source.scratch ? null : source.projectPath,
+      title: params.title ?? source.title,
+      parentId: source.id,
+      origin: SessionOrigin.user,
+    );
+    final copied = List<ThreadEntry>.of(source.entries);
+    session.entries.addAll(copied);
+    session
+      .._entryNumber = source._entryNumber
+      ..updatedAt = _now();
+    if (copied.isNotEmpty) {
+      _emitPatchBatch(session, [
+        const ThreadResetPatch(),
+        for (final entry in copied) EntryAddPatch(entry: entry),
+      ]);
+    }
+    _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+    _scheduleInitialPrompt(session, params.prompt);
+    return _summaryOf(session);
+  }
+
+  Future<_SessionState> _spawnSession({
+    required AgentDriver driver,
+    required String agentId,
+    required String? projectPath,
+    required String? title,
+    required String? parentId,
+    required SessionOrigin origin,
+  }) async {
     final id = 's${++_nextSessionNumber}';
     final now = _now();
-    final projectPath = params.projectPath ?? _scratchPath(id);
+    final resolvedProjectPath = projectPath ?? _scratchPath(id);
     SessionWorktree? worktree;
-    if (params.projectPath != null) {
+    if (projectPath != null) {
       worktree = await _worktrees.createForSession(
-        projectPath: params.projectPath!,
+        projectPath: projectPath,
         sessionId: id,
       );
     }
     final session = _SessionState(
       id: id,
-      agentId: params.agentId,
-      projectPath: projectPath,
-      scratch: params.projectPath == null,
+      agentId: agentId,
+      projectPath: resolvedProjectPath,
+      scratch: projectPath == null,
       worktree: worktree,
-      title: params.title,
+      title: title,
       status: SessionStatus.starting,
       attention: SessionAttention.none,
       permissionCount: 0,
       createdAt: now,
       updatedAt: now,
-      parentId: params.parentId,
-      origin: SessionOrigin.user,
+      parentId: parentId,
+      origin: origin,
     );
     _sessions[id] = session;
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
 
     try {
       final driverSession = await driver.start(
-        cwd: worktree?.path ?? projectPath,
+        cwd: worktree?.path ?? resolvedProjectPath,
       );
       session
         ..driverSession = driverSession
@@ -128,21 +190,35 @@ class AgentHost {
         ..updatedAt = _now();
     }
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+    return session;
+  }
 
-    final prompt = params.prompt;
-    if (prompt != null &&
-        prompt.isNotEmpty &&
-        session.status == SessionStatus.ready) {
-      scheduleMicrotask(() {
-        if (!_closed &&
-            _sessions[id] == session &&
-            session.turn == null &&
-            session.driverSession != null) {
-          _startTurn(session, prompt);
-        }
-      });
+  void _scheduleInitialPrompt(
+    _SessionState session,
+    List<UserContent>? prompt,
+  ) {
+    if (prompt == null ||
+        prompt.isEmpty ||
+        session.status != SessionStatus.ready) {
+      return;
     }
-    return _summaryOf(session);
+    final id = session.id;
+    scheduleMicrotask(() {
+      if (!_closed &&
+          _sessions[id] == session &&
+          session.turn == null &&
+          session.driverSession != null) {
+        _startTurn(session, prompt);
+      }
+    });
+  }
+
+  void _attachSubagent(_SessionState parent, String childId) {
+    if (_closed) return;
+    final entry = SubagentEntry(id: parent.nextEntryId(), sessionId: childId);
+    parent.entries.add(entry);
+    parent.updatedAt = _now();
+    _emitPatchBatch(parent, [EntryAddPatch(entry: entry)]);
   }
 
   SessionSnapshot openSession(String sessionId) {

@@ -8,26 +8,26 @@
 
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
-| Claude Code、Codex、OpenCode、Pi 等 Agent 适配 | `src/agent-host` | `agent_host` | 未开始 |
-| 会话生命周期、恢复、历史 | `src/agent-host` | `agent_host` | 未开始 |
-| Fork、插话、交接、子 Agent | `src/agent-host` | `agent_host` | 未开始 |
-| 审批与结构化提问 | `src/agent-host` | `agent_host`、`ui` | 未开始 |
+| Claude Code、Codex、OpenCode、Pi 等 Agent 适配 | `src/agent-host` | `agent_host` | 已对齐 |
+| 会话生命周期、恢复、历史 | `src/agent-host` | `agent_host` | 进行中 |
+| Fork、插话、交接、子 Agent | `src/agent-host` | `agent_host` | 进行中 |
+| 审批与结构化提问 | `src/agent-host` | `agent_host`、`ui` | 已对齐 |
 
 ## 工作台与界面
 
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
-| 多分屏（最多九格） | `src/renderer` | `apps/desktop`、`ui` | 未开始 |
+| 多分屏（最多九格） | `src/renderer` | `apps/desktop`、`ui` | 已对齐 |
 | 统一右侧面板 | `src/renderer` | `ui` | 未开始 |
-| 命令面板与全局搜索 | `src/renderer` | `ui` | 未开始 |
+| 命令面板与全局搜索 | `src/renderer` | `ui` | 进行中 |
 | 主题与 i18n | `src/renderer/src/styles`、`src/shared/locales` | `ui`、`core` | 未开始 |
 
 ## Git 与终端
 
 | 能力 | Kettu 参考 | Athena 模块 | 状态 |
 |---|---|---|---|
-| worktree 隔离 | `src/agent-host` | `agent_host` | 未开始 |
-| Diff 审查与 PR / GitHub 引用 | `src/renderer` | `ui`、`agent_host` | 未开始 |
+| worktree 隔离 | `src/agent-host` | `agent_host` | 已对齐 |
+| Diff 审查与 PR / GitHub 引用 | `src/renderer` | `ui`、`agent_host` | 进行中 |
 | 每会话终端 | `src/terminal-host` | `terminal_host` | 未开始 |
 
 ## 自动化与 Artifacts

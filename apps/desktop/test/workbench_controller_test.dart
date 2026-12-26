@@ -577,6 +577,35 @@ void main() {
     expect(controller.notice, isNull);
   });
 
+  test('forks the current session into a new pane', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => [
+      _summary(id: 's1', title: 'first').toJson(),
+    ];
+    connection.handlers[HostMethods.sessionsOpen] = (params) =>
+        _snapshot(id: (params! as Map)['sessionId'] as String).toJson();
+    connection.handlers[HostMethods.sessionsWatch] = (_) => null;
+    connection.handlers[HostMethods.sessionsFork] = (params) {
+      expect((params! as Map)['sessionId'], 's1');
+      return _summary(id: 's2', title: 'first').toJson();
+    };
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+    expect(controller.selectedSessionId, 's1');
+
+    await controller.forkSession();
+    expect(
+      connection.requests.where(
+        (request) => request.$1 == HostMethods.sessionsFork,
+      ),
+      hasLength(1),
+    );
+    expect(controller.panes, hasLength(2));
+    expect(controller.selectedSessionId, 's2');
+    expect(controller.snapshot?.session.id, 's2');
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();
