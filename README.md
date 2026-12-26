@@ -66,5 +66,7 @@ cd apps/desktop && flutter test
 
 ## 当前状态
 
-M0 骨架阶段：workspace、包结构、占位界面、设计 token、自定义 lint 与 CI 已就绪，
-功能尚未实现。路线见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M0 阶段：workspace、包结构、占位界面、设计 token、自定义 lint 与 CI 已就绪，
+Kettu 协议定义的首批移植（port-rpc 信封、线程模型核心、会话快照与核心 Host 事件）
+已完成，见 [docs/protocol.md](docs/protocol.md)。功能尚未实现，路线见
+[docs/ROADMAP.md](docs/ROADMAP.md)。

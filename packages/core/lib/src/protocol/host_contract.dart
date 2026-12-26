@@ -1,0 +1,321 @@
+/// Agent Host 契约的首批方法、事件与参数类型（移植自 Kettu `src/shared/agent-host.ts`）。
+///
+/// Kettu 的 `HostContract` 有数百个方法与事件；这里先移植 M0 流式会话所需的子集：
+/// `sessions.list / create / open / snapshot / watch / unwatch / prompt / cancel`
+/// 与 `session.summary / session.patches / session.removed` 三个事件。
+/// 其余方法随对应功能逐步补齐。
+library;
+
+import '../session/session.dart';
+import '../thread/thread_patch.dart';
+import '../thread/user_content.dart';
+import 'json.dart';
+
+/// 已移植的 agent host 方法名。
+abstract final class HostMethods {
+  static const String sessionsList = 'sessions.list';
+  static const String sessionsCreate = 'sessions.create';
+  static const String sessionsOpen = 'sessions.open';
+  static const String sessionsSnapshot = 'sessions.snapshot';
+  static const String sessionsWatch = 'sessions.watch';
+  static const String sessionsUnwatch = 'sessions.unwatch';
+  static const String sessionsPrompt = 'sessions.prompt';
+  static const String sessionsCancel = 'sessions.cancel';
+}
+
+/// Host 推送给客户端的事件。
+sealed class HostEvent {
+  const HostEvent();
+
+  factory HostEvent.fromJson(JsonMap json) {
+    switch (json['type']) {
+      case 'session.patches':
+        return SessionPatchesEvent(
+          batch: PatchBatch.fromJson(jsonMap(json, 'batch')),
+        );
+      case 'session.summary':
+        return SessionSummaryEvent(
+          summary: SessionSummary.fromJson(jsonMap(json, 'summary')),
+          rev: jsonIntOrNull(json, 'rev'),
+        );
+      case 'session.removed':
+        return SessionRemovedEvent(
+          sessionId: jsonString(json, 'sessionId'),
+          rev: jsonIntOrNull(json, 'rev'),
+          prepared: json['prepared'] == true ? true : null,
+        );
+      default:
+        final type = json['type'];
+        return UnknownHostEvent(type: type is String ? type : '', raw: json);
+    }
+  }
+
+  String get type;
+
+  JsonMap toJson();
+}
+
+/// 会话的一批线程补丁。
+final class SessionPatchesEvent extends HostEvent {
+  const SessionPatchesEvent({required this.batch});
+
+  final PatchBatch batch;
+
+  @override
+  String get type => 'session.patches';
+
+  @override
+  JsonMap toJson() => {'type': type, 'batch': batch.toJson()};
+}
+
+/// 会话摘要变化。
+final class SessionSummaryEvent extends HostEvent {
+  const SessionSummaryEvent({required this.summary, this.rev});
+
+  final SessionSummary summary;
+  final int? rev;
+
+  @override
+  String get type => 'session.summary';
+
+  @override
+  JsonMap toJson() => {
+    'type': type,
+    'summary': summary.toJson(),
+    ...withOptional({}, 'rev', rev),
+  };
+}
+
+/// 会话被移除。
+final class SessionRemovedEvent extends HostEvent {
+  const SessionRemovedEvent({required this.sessionId, this.rev, this.prepared});
+
+  final String sessionId;
+  final int? rev;
+
+  /// 在首条消息前被丢弃的 prepared 会话。
+  final bool? prepared;
+
+  @override
+  String get type => 'session.removed';
+
+  @override
+  JsonMap toJson() => {
+    'type': type,
+    'sessionId': sessionId,
+    ...withOptional({}, 'rev', rev),
+    if (prepared == true) 'prepared': true,
+  };
+}
+
+/// 尚未移植的事件：保留原始 JSON，客户端可以安全忽略。
+final class UnknownHostEvent extends HostEvent {
+  const UnknownHostEvent({required this.type, required this.raw});
+
+  @override
+  final String type;
+  final JsonMap raw;
+
+  @override
+  JsonMap toJson() => raw;
+}
+
+/// `sessions.list` 参数。
+class SessionsListParams {
+  const SessionsListParams({
+    this.projectPath,
+    this.since,
+    this.excludeArchived,
+  });
+
+  factory SessionsListParams.fromJson(JsonMap json) => SessionsListParams(
+    projectPath: jsonStringOrNull(json, 'projectPath'),
+    since: jsonIntOrNull(json, 'since'),
+    excludeArchived: jsonBoolOrNull(json, 'excludeArchived'),
+  );
+
+  final String? projectPath;
+
+  /// 传入时返回增量结果（`SessionListDelta`）。
+  final int? since;
+  final bool? excludeArchived;
+
+  JsonMap toJson() => {
+    ...withOptional({}, 'projectPath', projectPath),
+    ...withOptional({}, 'since', since),
+    ...withOptional({}, 'excludeArchived', excludeArchived),
+  };
+}
+
+/// `sessions.list` 的增量结果。
+class SessionListDelta {
+  const SessionListDelta({
+    required this.revision,
+    required this.full,
+    required this.changed,
+    required this.removed,
+  });
+
+  factory SessionListDelta.fromJson(JsonMap json) => SessionListDelta(
+    revision: jsonInt(json, 'revision'),
+    full: jsonBool(json, 'full'),
+    changed: jsonList(json, 'changed')
+        .map(
+          (item) => SessionSummary.fromJson(jsonValueMap(item, r'$.changed[]')),
+        )
+        .toList(growable: false),
+    removed: jsonStringList(json, 'removed'),
+  );
+
+  /// 主机当前列表修订号，单调递增，客户端保存后作为下次请求的 `since`。
+  final int revision;
+
+  /// 为 true 时 `changed` 是全量列表，应整体替换本地缓存。
+  final bool full;
+  final List<SessionSummary> changed;
+  final List<String> removed;
+
+  JsonMap toJson() => {
+    'revision': revision,
+    'full': full,
+    'changed': changed.map((summary) => summary.toJson()).toList(),
+    'removed': removed,
+  };
+}
+
+/// `sessions.create` 参数（核心子集）。
+class SessionsCreateParams {
+  const SessionsCreateParams({
+    required this.agentId,
+    required this.projectPath,
+    this.parentId,
+    this.options,
+    this.prompt,
+    this.title,
+    this.language,
+    this.requestId,
+  });
+
+  factory SessionsCreateParams.fromJson(JsonMap json) => SessionsCreateParams(
+    agentId: jsonString(json, 'agentId'),
+    projectPath: jsonStringOrNull(json, 'projectPath'),
+    parentId: jsonStringOrNull(json, 'parentId'),
+    options: jsonMapOrNull(json, 'options'),
+    prompt: jsonListOrNull(json, 'prompt')
+        ?.map((item) => UserContent.fromJson(jsonValueMap(item, r'$.prompt[]')))
+        .toList(growable: false),
+    title: jsonStringOrNull(json, 'title'),
+    language: jsonStringOrNull(json, 'language'),
+    requestId: jsonStringOrNull(json, 'requestId'),
+  );
+
+  final String agentId;
+
+  /// 为 null 表示 No project，在新建的临时目录中开始。
+  final String? projectPath;
+  final String? parentId;
+
+  /// 按选项 id 传入的初始配置值（string | boolean）。
+  final Map<String, Object?>? options;
+
+  /// 首条消息，会话启动后作为第一回合发送。
+  final List<UserContent>? prompt;
+  final String? title;
+
+  /// 客户端界面的 BCP 47 语言标签，用于自动生成会话标题。
+  final String? language;
+
+  /// 客户端生成的幂等 id；重复请求返回同一会话。
+  final String? requestId;
+
+  JsonMap toJson() => {
+    'agentId': agentId,
+    'projectPath': projectPath,
+    ...withOptional({}, 'parentId', parentId),
+    ...withOptional({}, 'options', options),
+    ...withOptional(
+      {},
+      'prompt',
+      prompt?.map((content) => content.toJson()).toList(),
+    ),
+    ...withOptional({}, 'title', title),
+    ...withOptional({}, 'language', language),
+    ...withOptional({}, 'requestId', requestId),
+  };
+}
+
+/// `sessions.open` / `sessions.watch` / `sessions.unwatch` / `sessions.cancel` 参数。
+class SessionIdParams {
+  const SessionIdParams({required this.sessionId});
+
+  factory SessionIdParams.fromJson(JsonMap json) =>
+      SessionIdParams(sessionId: jsonString(json, 'sessionId'));
+
+  final String sessionId;
+
+  JsonMap toJson() => {'sessionId': sessionId};
+}
+
+/// `sessions.snapshot` 参数。
+class SessionsSnapshotParams {
+  const SessionsSnapshotParams({required this.sessionId, this.from});
+
+  factory SessionsSnapshotParams.fromJson(JsonMap json) =>
+      SessionsSnapshotParams(
+        sessionId: jsonString(json, 'sessionId'),
+        from: jsonIntOrNull(json, 'from'),
+      );
+
+  final String sessionId;
+
+  /// 只取从该位置开始的条目。
+  final int? from;
+
+  JsonMap toJson() => {
+    'sessionId': sessionId,
+    ...withOptional({}, 'from', from),
+  };
+}
+
+/// `sessions.prompt` 参数。
+class SessionsPromptParams {
+  const SessionsPromptParams({
+    required this.sessionId,
+    required this.content,
+    this.language,
+    this.requestId,
+  });
+
+  factory SessionsPromptParams.fromJson(JsonMap json) => SessionsPromptParams(
+    sessionId: jsonString(json, 'sessionId'),
+    content: jsonList(json, 'content')
+        .map((item) => UserContent.fromJson(jsonValueMap(item, r'$.content[]')))
+        .toList(growable: false),
+    language: jsonStringOrNull(json, 'language'),
+    requestId: jsonStringOrNull(json, 'requestId'),
+  );
+
+  final String sessionId;
+  final List<UserContent> content;
+  final String? language;
+  final String? requestId;
+
+  JsonMap toJson() => {
+    'sessionId': sessionId,
+    'content': content.map((item) => item.toJson()).toList(),
+    ...withOptional({}, 'language', language),
+    ...withOptional({}, 'requestId', requestId),
+  };
+}
+
+/// 解码 `sessions.list` 的全量结果（`SessionSummary[]`）。
+List<SessionSummary> decodeSessionSummaries(Object? value) =>
+    jsonValueList(value, r'$')
+        .map((item) => SessionSummary.fromJson(jsonValueMap(item, r'$[]')))
+        .toList(growable: false);
+
+/// 解码 `sessions.list` 的结果：有 `since` 时为增量，否则为全量列表。
+Object decodeSessionsListResult(Object? value) {
+  if (value is List) return decodeSessionSummaries(value);
+  return SessionListDelta.fromJson(jsonValueMap(value, r'$'));
+}

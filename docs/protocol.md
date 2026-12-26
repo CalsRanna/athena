@@ -1,0 +1,50 @@
+# 协议移植说明
+
+`athena_core` 是 Kettu `src/shared` 的 Dart 移植。线格式保持与 Kettu 一致：
+JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解码时忽略未建模的额外
+字段，编码时省略为 null 的可选字段（对应 TypeScript 的 `undefined`）。
+
+## 已移植
+
+| Dart 文件 | Kettu 来源 | 覆盖 |
+|---|---|---|
+| `packages/core/lib/src/protocol/port_rpc.dart` | `src/shared/port-rpc.ts` | 完整：`PortErrorCode`、`PortError`、`ToPortMessage`（request/notify）、`FromPortMessage`（response/error/event）、`PortConnectionState`、`PortRequestError`、`formatPortErrorMessage` |
+| `packages/core/lib/src/protocol/agent_protocol.dart` | `src/shared/agent-protocol.ts` | 完整：`AgentProtocol` 11 种协议 |
+| `packages/core/lib/src/protocol/json.dart` | —（Dart 辅助） | JSON 读写与字段校验，`FormatException` 带字段路径 |
+| `packages/core/lib/src/thread/user_content.dart` | `src/shared/thread.ts` | `UserContent`（text/ref）、`CommandRun`、`CommandOrigin`、`ContentRef`（image/audio/video/link/attachment/terminal/page/device/unsupported）、`Attachment` |
+| `packages/core/lib/src/thread/tool_types.dart` | `src/shared/thread.ts` | `ToolKind`、`ToolStatus`、`PermissionKind`、`ToolContent`（markdown/diff/ref）、`DiffHunk`、`PendingPermission`、`PermissionOption`、`PendingQuestion`、`PermissionResult`（option/cancelled/withdrawn） |
+| `packages/core/lib/src/thread/thread_entry.dart` | `src/shared/thread.ts` | `ThreadEntry` 核心 9 种 kind：user、agent、thought、tool、subagent、plan、notice、compaction、turn_end；`TurnUsage`、`PlanItem` |
+| `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
+| `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `HostMethods` 8 个会话方法；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+
+## 暂未移植
+
+- `ThreadEntry` 的 Kettu 专有条目：`git`、`artifact`、`browser_origin`、各类权限/确认卡片、
+  各类 Bot 条目等（约 40 种）。
+- `ContentRef` 的 `PluginItemRef` 分支。
+- `ToolEntry` 的 `elicitation`、`structured`、`autoReview`、`subtask`、`drawing`、`mcpTool` 等字段。
+- `SessionSummary` / `SessionView` 的其余字段：`routine`、`task`、`bot`、`side`、`pr`、
+  `worktree`、`swarm`、`config`、`commands`、`usage`、`queue`、`background` 等。
+- `HostEvent` 的其余事件（目前仅 3 个；未知事件解码为 `UnknownHostEvent`，客户端可安全忽略）。
+- `HostContract` 的其余方法（`agents.*`、`git.*`、`files.*`、`market.*`、`workflows.*` 等）。
+- `agents.ts` 的 `HarnessId` 完整目录（目前 `agentId` 以字符串表示）。
+- 远程加密通道（`src/shared/remote`）、插件协议、设置目录等。
+
+## 约定
+
+- **新增类型**：在对应文件加模型、`fromJson` / `toJson`，并在
+  `packages/core/test/protocol/` 补 JSON 往返测试。
+- **未知事件**：`HostEvent.fromJson` 对未移植的事件返回 `UnknownHostEvent` 并保留原始 JSON；
+  新增事件时在 `switch` 中接入。
+- **未知线程条目**：`ThreadEntry.fromJson` 对未支持的 `kind` 抛 `FormatException`，
+  移植对应功能时一并补入。
+- 联动更新 `docs/parity.md` 中的进度。
+
+## 测试
+
+```bash
+cd packages/core && dart test
+```
+
+当前 38 个用例覆盖信封往返、错误消息提取、各类条目/补丁/快照往返与参数编解码。
