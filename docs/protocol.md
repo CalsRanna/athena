@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 64 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 71 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -37,7 +37,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `artifacts.list/create/get/update/revert/delete`、`artifacts.export/publish/unpublish`、
   `artifacts.comments.list/add/resolve`；`plugins.list/install/setEnabled/uninstall`、
   `skills.list/create/update/delete`、`mcp.list/create/update/delete`、
-  `bots.list/create/update/delete`、`marketplace.list/install`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `bots.list/create/update/delete`、`marketplace.list/install`；`tools.list`、
+  `browser.navigate/click/back/snapshot`、`devices.list`、`computer.screenshot`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -140,6 +141,25 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - Bots：`bots.*` 管理 Bot 角色（名称、职责、启用状态）；当前为注册表，尚未接入会话调度。
 - Marketplace：`marketplace.list` 返回内置离线目录（两个插件、两个 Skill）；
   `marketplace.install` 安装插件（写沙箱目录并默认启用）或 Skill（默认启用）。
+
+### 内置工具与 MCP 服务器
+
+- `browser.*`：daemon 持有一个 `BrowserSession`（位于 `packages/daemon/lib/src/native/
+  browser.dart`），通过 HTTP 抓取 http/https 页面，提取 `<title>`、正文（去标签、最多
+  4000 字）与 `<a href>` 链接（最多 100 个，相对地址按最终重定向 URL 解析）。
+  `browser.click` 的 `target` 可以是链接序号（从 0 开始）、链接文本或 URL；
+  `browser.back` 后退；`browser.snapshot` 读取当前页。不执行 JavaScript。
+- `athena_mcp.dart`（`packages/daemon/bin/`）：以 MCP stdio（JSON-RPC 换行分隔）暴露
+  `browser_navigate`、`browser_click`、`browser_back`、`browser_snapshot` 四个工具，
+  支持 `initialize`、`tools/list`、`tools/call`。daemon 默认启动 AgentHost 时会在仓库内
+  查找该脚本，并用 `ClaudeDriver(mcpToolScript: ...)` 为 Claude Code 生成临时
+  `--mcp-config`（命令为当前 Dart 可执行文件 + `run <脚本>`），Agent 调用 MCP 工具时
+  沿用既有 `can_use_tool` 审批流程。Codex / Pi / ACP 尚未自动接入该 MCP 服务器。
+- `devices.list`：调用 `adb devices` 与 macOS `xcrun simctl list devices booted --json`
+  列出设备；`DeviceTools.tap`（Android `adb shell input tap`）已实现但暂未暴露 RPC。
+- `computer.screenshot`：macOS 调用 `screencapture -x` 保存 PNG 并返回路径；其他平台报错。
+- `tools.list`：列出 browser / devices / computer / remote-desktop 四项工具及可用状态；
+  Remote Desktop 暂未实现（计划随 M8 远程通道提供）。
 
 ### 插话、分叉与子会话
 

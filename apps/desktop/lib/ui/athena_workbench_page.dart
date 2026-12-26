@@ -28,7 +28,8 @@ enum _PanelTab {
   workflows('流程', '工作流'),
   usage('用量', '用量与费用'),
   artifacts('制品', 'Artifacts'),
-  extensions('扩展', '扩展');
+  extensions('扩展', '扩展'),
+  tools('工具', '内置工具');
 
   const _PanelTab(this.label, this.title);
 
@@ -1644,6 +1645,10 @@ class _RightPanel extends StatelessWidget {
               ),
               _PanelTab.extensions => _ExtensionsPanel(
                 key: const ValueKey('extensions'),
+                controller: controller,
+              ),
+              _PanelTab.tools => _ToolsPanel(
+                key: const ValueKey('tools'),
                 controller: controller,
               ),
             },
@@ -4642,6 +4647,329 @@ class _ExtensionsPanelState extends State<_ExtensionsPanel> {
           ),
         ];
     }
+  }
+}
+
+class _ToolsPanel extends StatefulWidget {
+  const _ToolsPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_ToolsPanel> createState() => _ToolsPanelState();
+}
+
+class _ToolsPanelState extends State<_ToolsPanel> {
+  final TextEditingController _url = TextEditingController();
+  BrowserPage? _page;
+  List<BuiltinToolInfo> _tools = const [];
+  List<DeviceInfo> _devices = const [];
+  bool _busy = false;
+  String? _error;
+  String? _status;
+  bool _devicesLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshTools());
+    unawaited(_refreshDevices());
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshTools() async {
+    try {
+      final tools = await widget.controller.listTools();
+      if (!mounted) return;
+      setState(() => _tools = tools);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _error = formatPortErrorMessage(error));
+    }
+  }
+
+  Future<void> _refreshDevices() async {
+    try {
+      final devices = await widget.controller.listDevices();
+      if (!mounted) return;
+      setState(() {
+        _devices = devices;
+        _devicesLoaded = true;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _devicesLoaded = true;
+        _error = formatPortErrorMessage(error);
+      });
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _navigate() async {
+    final url = _url.text.trim();
+    if (url.isEmpty) {
+      setState(() => _error = '请输入网址');
+      return;
+    }
+    await _run(() async {
+      final page = await widget.controller.browserNavigate(url);
+      if (!mounted) return;
+      setState(() {
+        _page = page;
+        _status = null;
+      });
+    });
+  }
+
+  Future<void> _click(String target) async {
+    await _run(() async {
+      final page = await widget.controller.browserClick(target);
+      if (!mounted) return;
+      setState(() => _page = page);
+    });
+  }
+
+  Future<void> _back() async {
+    await _run(() async {
+      final page = await widget.controller.browserBack();
+      if (!mounted) return;
+      setState(() => _page = page);
+    });
+  }
+
+  Future<void> _screenshot() async {
+    await _run(() async {
+      final result = await widget.controller.computerScreenshot();
+      if (!mounted) return;
+      setState(() => _status = '截图已保存：${result.path}');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    final page = _page;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Expanded(
+          child: ListView(
+            key: const ValueKey('tools-scroll'),
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: [
+              Text(
+                '内置浏览器',
+                style: AthenaTextStyles.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              Row(
+                children: [
+                  Expanded(
+                    child: _panelTextField(
+                      context,
+                      key: const ValueKey('browser-url'),
+                      controller: _url,
+                      hint: 'https://example.com',
+                      onSubmitted: (_) => unawaited(_navigate()),
+                    ),
+                  ),
+                  const SizedBox(width: AthenaSpacing.xs),
+                  _ActionButton(
+                    key: const ValueKey('browser-go'),
+                    label: _busy ? '打开中…' : '打开',
+                    primary: true,
+                    onTap: () => unawaited(_navigate()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.sm),
+              if (page == null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AthenaSpacing.md),
+                  child: Text(
+                    '输入网址打开页面；Agent 可通过内置 MCP 工具（browser_navigate / '
+                    'browser_click / browser_snapshot）操作浏览器。',
+                    style: caption,
+                  ),
+                )
+              else
+                Container(
+                  margin: const EdgeInsets.only(bottom: AthenaSpacing.md),
+                  padding: const EdgeInsets.all(AthenaSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.bgSurface,
+                    borderRadius: BorderRadius.circular(AthenaRadius.md),
+                    border: Border.all(
+                      color: colors.borderDefault,
+                      width: AthenaSize.borderWidth,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              page.title,
+                              style: AthenaTextStyles.bodyStrong.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (page.canGoBack)
+                            _ActionButton(
+                              key: const ValueKey('browser-back'),
+                              label: '后退',
+                              onTap: () => unawaited(_back()),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AthenaSpacing.xs),
+                      Text(
+                        page.url,
+                        style: AthenaTextStyles.codeSmall.copyWith(
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                      const SizedBox(height: AthenaSpacing.sm),
+                      Text(
+                        page.text,
+                        maxLines: 12,
+                        overflow: TextOverflow.ellipsis,
+                        style: AthenaTextStyles.caption.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      if (page.links.isNotEmpty) ...[
+                        const SizedBox(height: AthenaSpacing.sm),
+                        Wrap(
+                          spacing: AthenaSpacing.xs,
+                          runSpacing: AthenaSpacing.xs,
+                          children: [
+                            for (
+                              var index = 0;
+                              index < page.links.length;
+                              index++
+                            )
+                              _ActionButton(
+                                key: ValueKey('browser-link-$index'),
+                                label: page.links[index].text,
+                                onTap: () =>
+                                    unawaited(_click(page.links[index].url)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              Text(
+                '工具状态',
+                style: AthenaTextStyles.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              for (final tool in _tools)
+                Text(
+                  '${tool.name}：${tool.available ? '可用' : '不可用'} · '
+                  '${tool.description}',
+                  style: caption,
+                ),
+              const SizedBox(height: AthenaSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '设备',
+                      style: AthenaTextStyles.bodyStrong.copyWith(
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  _ActionButton(
+                    key: const ValueKey('devices-refresh'),
+                    label: '刷新设备',
+                    onTap: () => unawaited(_refreshDevices()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              if (!_devicesLoaded)
+                Text('正在检测设备…', style: caption)
+              else if (_devices.isEmpty)
+                Text('没有检测到 Android 设备或 iOS 模拟器', style: caption)
+              else
+                for (final device in _devices)
+                  Padding(
+                    key: ValueKey('device-${device.id}'),
+                    padding: const EdgeInsets.only(bottom: AthenaSpacing.xs),
+                    child: Text(
+                      '${device.name} · ${device.platform} · ${device.state}',
+                      style: caption,
+                    ),
+                  ),
+              const SizedBox(height: AthenaSpacing.md),
+              Text(
+                'Computer use',
+                style: AthenaTextStyles.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: AthenaSpacing.xs),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _ActionButton(
+                  key: const ValueKey('computer-screenshot'),
+                  label: '截取屏幕',
+                  onTap: () => unawaited(_screenshot()),
+                ),
+              ),
+              if (_status != null) ...[
+                const SizedBox(height: AthenaSpacing.xs),
+                Text(
+                  _status!,
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.success,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

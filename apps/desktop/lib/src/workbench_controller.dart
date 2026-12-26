@@ -805,6 +805,69 @@ class WorkbenchController extends ChangeNotifier {
     );
   }
 
+  /// 列出内置工具及本机可用状态。
+  Future<List<BuiltinToolInfo>> listTools() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(HostMethods.toolsList, const {});
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        BuiltinToolInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<BrowserPage> browserNavigate(String url) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.browserNavigate,
+      BrowserNavigateParams(url: url).toJson(),
+    );
+    return BrowserPage.fromJson(jsonValueMap(result, r'$.browser'));
+  }
+
+  Future<BrowserPage> browserClick(String target) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.browserClick,
+      BrowserClickParams(target: target).toJson(),
+    );
+    return BrowserPage.fromJson(jsonValueMap(result, r'$.browser'));
+  }
+
+  Future<BrowserPage> browserBack() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(HostMethods.browserBack, const {});
+    return BrowserPage.fromJson(jsonValueMap(result, r'$.browser'));
+  }
+
+  Future<BrowserPage> browserSnapshot() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.browserSnapshot,
+      const {},
+    );
+    return BrowserPage.fromJson(jsonValueMap(result, r'$.browser'));
+  }
+
+  Future<List<DeviceInfo>> listDevices() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(HostMethods.devicesList, const {});
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        DeviceInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<ComputerScreenshotResult> computerScreenshot() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.computerScreenshot,
+      const {},
+    );
+    return ComputerScreenshotResult.fromJson(
+      jsonValueMap(result, r'$.computer'),
+    );
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;

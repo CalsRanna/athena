@@ -1139,6 +1139,54 @@ void main() {
     );
   });
 
+  test('drives built-in browser, devices and computer tools', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    const page = BrowserPage(
+      url: 'http://example.test/',
+      title: '首页',
+      text: 'hello',
+      links: [BrowserLink(text: '下一页', url: 'http://example.test/next')],
+      canGoBack: false,
+    );
+    connection.handlers[HostMethods.toolsList] = (_) => [
+      const BuiltinToolInfo(
+        id: 'browser',
+        name: '内置浏览器',
+        description: '浏览器',
+        available: true,
+      ).toJson(),
+    ];
+    connection.handlers[HostMethods.browserNavigate] = (_) => page.toJson();
+    connection.handlers[HostMethods.browserClick] = (_) => page.toJson();
+    connection.handlers[HostMethods.browserBack] = (_) => page.toJson();
+    connection.handlers[HostMethods.browserSnapshot] = (_) => page.toJson();
+    connection.handlers[HostMethods.devicesList] = (_) => [
+      const DeviceInfo(
+        id: 'dev-1',
+        name: 'iPhone',
+        platform: 'ios',
+        state: 'Booted',
+      ).toJson(),
+    ];
+    connection.handlers[HostMethods.computerScreenshot] = (_) =>
+        const ComputerScreenshotResult(path: '/tmp/shot.png').toJson();
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect((await controller.listTools()).single.id, 'browser');
+    expect(
+      (await controller.browserNavigate('http://example.test/')).title,
+      '首页',
+    );
+    expect((await controller.browserClick('0')).title, '首页');
+    expect((await controller.browserBack()).title, '首页');
+    expect((await controller.browserSnapshot()).url, 'http://example.test/');
+    expect((await controller.listDevices()).single.name, 'iPhone');
+    expect((await controller.computerScreenshot()).path, '/tmp/shot.png');
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

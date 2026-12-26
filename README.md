@@ -111,8 +111,9 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
 - **用量与费用**：「用量」标签汇总会话数、回合数、工具调用、输入/输出 tokens、缓存读写与费用，并给出按模型明细；Claude Code 从 `result` 事件读取 `modelUsage`/`total_cost_usd`，测试用 Fake Agent 也会上报；
 - **Artifacts 制品**：「制品」标签创建文档（Markdown）、网页（HTML）、幻灯片（`# 标题` / `- 要点` 大纲）与画布（SVG），预览内容、编辑并保存为新版本、还原历史版本；支持带锚点（如 `slide-2`）的评论及解决；导出文档为 DOCX、幻灯片为 PPTX、其余为 HTML；可一键发布为 daemon 托管的静态 HTML 页面（`/p/<id>`）并取消发布；
 - **扩展生态**：「扩展」标签分插件 / Skills / MCP / 市场 / Bots；插件从本地目录或内置 Marketplace 安装到 `~/.athena/extensions/plugins/<id>/` 沙箱目录，启用后其 `instructions` 注入所有 Agent 回合提示词、`env` 注入所有 Agent 进程环境变量；Skills（内置 + 自定义）启用后同样注入所有 Agent；可管理 MCP 服务器配置与 Bot 角色；Marketplace 内置离线目录可一键安装插件或 Skill；
+- **内置工具**：「工具」标签提供内置浏览器（输入网址抓取页面、展示标题/正文/可点击链接、前进后退）与页面点击流程；`packages/daemon/bin/athena_mcp.dart` 以 MCP stdio 暴露 `browser_navigate` / `browser_click` / `browser_back` / `browser_snapshot` 工具，daemon 默认启动 Claude Code 会话时自动通过 `--mcp-config` 接入，Agent 可调用这些工具完成页面导航与点击；同时支持查看 Android（adb）与 iOS 模拟器（simctl）设备列表、macOS 屏幕截图；
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
 M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查）。
-M6 已完成：插件注册与跨 Agent 贡献注入、Skills、MCP 配置管理、Bots 角色注册表、离线 Marketplace。下一步 M7 内置工具，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M7 已完成：内置浏览器与 Agent 可调用的 MCP 工具、设备列表、屏幕截图与「工具」面板。下一步 M8 远程与多端，见 [docs/ROADMAP.md](docs/ROADMAP.md)。

@@ -46,7 +46,7 @@
 | 插件沙箱 | `src/plugin-host` | `plugin_host` | 进行中 |
 | MCP、Skills、Marketplace | `src/main`、`src/renderer` | `plugin_host`、`apps/desktop` | 进行中 |
 | Bots | `src/agent-host` | `plugin_host`、`apps/desktop` | 进行中 |
-| 内置浏览器、设备控制、Computer use | `native/`、`src/main/browser` | `native` | 未开始 |
+| 内置浏览器、设备控制、Computer use | `native/`、`src/main/browser` | `daemon`、`apps/desktop` | 进行中 |
 
 ## 远程与发布
 
