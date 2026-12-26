@@ -238,7 +238,9 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - 界面语言偏好保存在同一文件的 `language`（`zh` / `en`），由
   `LocalePreferenceController` 与 `LocalePreferenceScope` 管理，`l10n(context, zh, en)`
   提供字符串选择；命令面板「语言：中文 / Language: English」切换并持久化。当前已本地化
-  侧栏、命令面板主要动作与右侧面板标签/标题，面板内部深度文案仍在逐步迁移（默认中文）。
+  侧栏、命令面板主要动作、右侧面板标签/标题、更新/问题报告对话框、通知与输入框，以及文件 / Git /
+  搜索 / 终端 / 旁路问答面板的主要文案；其余深度面板（Routines、工作流、用量、Artifacts、扩展、
+  工具、远程）内部文案仍在逐步迁移（默认中文）。
 
 ### 插话、分叉与子会话
 

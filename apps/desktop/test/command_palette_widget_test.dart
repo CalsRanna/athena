@@ -321,6 +321,14 @@ void main() {
     expect(find.text('Workbench panel'), findsOneWidget);
     expect(find.text('Command palette ⌘K'), findsOneWidget);
 
+    await tester.tap(find.text('Workbench panel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Diff review'), findsOneWidget);
+    expect(find.text('No file changes in this session yet'), findsOneWidget);
+    expect(find.text('Files'), findsOneWidget);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Terminal'), findsOneWidget);
+
     await tester.tap(find.text('Command palette ⌘K'));
     await tester.pumpAndSettle();
     expect(find.text('Language: English'), findsOneWidget);

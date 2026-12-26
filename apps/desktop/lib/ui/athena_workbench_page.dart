@@ -6463,7 +6463,11 @@ class _FilesPanelState extends State<_FilesPanel> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     if (_noSession && _children.isEmpty && _openPath == null) {
-      return _PanelHint(text: _error ?? '请先在左侧打开或新建一个会话');
+      return _PanelHint(
+        text:
+            _error ??
+            l10n(context, '请先在左侧打开或新建一个会话', 'Open or create a session first'),
+      );
     }
     final rows = _treeRows('', 0);
     final loadingRoot = _loadingDirs.contains('');
@@ -6473,7 +6477,12 @@ class _FilesPanelState extends State<_FilesPanel> {
         Expanded(
           flex: 2,
           child: rows.isEmpty
-              ? _PanelHint(text: loadingRoot ? '正在读取…' : (_error ?? '工作区是空的'))
+              ? _PanelHint(
+                  text: loadingRoot
+                      ? l10n(context, '正在读取…', 'Loading…')
+                      : (_error ??
+                            l10n(context, '工作区是空的', 'Workspace is empty')),
+                )
               : ListView(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AthenaSpacing.sm,
@@ -6486,7 +6495,14 @@ class _FilesPanelState extends State<_FilesPanel> {
           flex: 3,
           child: _openPath == null
               ? _PanelHint(
-                  text: _loadingFile ? '正在读取…' : (_error ?? '点击文件查看和编辑'),
+                  text: _loadingFile
+                      ? l10n(context, '正在读取…', 'Loading…')
+                      : (_error ??
+                            l10n(
+                              context,
+                              '点击文件查看和编辑',
+                              'Select a file to view and edit',
+                            )),
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6520,7 +6536,11 @@ class _FilesPanelState extends State<_FilesPanel> {
                             const SizedBox(width: AthenaSpacing.xs),
                           ],
                           _ActionButton(
-                            label: _saving ? '保存中…' : (_dirty ? '保存*' : '保存'),
+                            label: _saving
+                                ? l10n(context, '保存中…', 'Saving…')
+                                : (_dirty
+                                      ? l10n(context, '保存*', 'Save*')
+                                      : l10n(context, '保存', 'Save')),
                             onTap: _saving ? () {} : () => unawaited(_save()),
                           ),
                         ],
@@ -6677,17 +6697,30 @@ class _GitPanelState extends State<_GitPanel> {
       color: colors.textTertiary,
     );
     if (_loading && _status == null) {
-      return const _PanelHint(text: '正在读取 Git 状态…');
+      return _PanelHint(
+        text: l10n(context, '正在读取 Git 状态…', 'Reading Git status…'),
+      );
     }
     if (widget.controller.selectedSessionId == null) {
-      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+      return _PanelHint(
+        text: l10n(context, '请先在左侧打开或新建一个会话', 'Open or create a session first'),
+      );
     }
     final status = _status;
     if (status == null) {
-      return _PanelHint(text: _error ?? '无法读取 Git 状态');
+      return _PanelHint(
+        text:
+            _error ?? l10n(context, '无法读取 Git 状态', 'Could not read Git status'),
+      );
     }
     if (!status.isRepo) {
-      return const _PanelHint(text: '当前工作目录不是 Git 仓库');
+      return _PanelHint(
+        text: l10n(
+          context,
+          '当前工作目录不是 Git 仓库',
+          'Workspace is not a Git repository',
+        ),
+      );
     }
     final pr = _pr;
     return ListView(
@@ -6697,25 +6730,36 @@ class _GitPanelState extends State<_GitPanel> {
           children: [
             Expanded(
               child: Text(
-                '分支：${status.branch ?? '（游离 HEAD）'}',
+                l10n(
+                  context,
+                  '分支：${status.branch ?? '（游离 HEAD）'}',
+                  'Branch: ${status.branch ?? '(detached HEAD)'}',
+                ),
                 style: AthenaTextStyles.codeSmall.copyWith(
                   color: colors.textPrimary,
                 ),
               ),
             ),
-            _ActionButton(label: '刷新', onTap: () => unawaited(_refresh())),
+            _ActionButton(
+              label: l10n(context, '刷新', 'Refresh'),
+              onTap: () => unawaited(_refresh()),
+            ),
           ],
         ),
         const SizedBox(height: AthenaSpacing.xs),
         Text(
           pr == null
-              ? '没有关联的 PR'
+              ? l10n(context, '没有关联的 PR', 'No linked PR')
               : 'PR #${pr.number} · ${pr.state} · ${pr.title}\n${pr.url}',
           style: caption,
         ),
         const SizedBox(height: AthenaSpacing.md),
         Text(
-          '改动 (${status.changes.length})',
+          l10n(
+            context,
+            '改动 (${status.changes.length})',
+            'Changes (${status.changes.length})',
+          ),
           style: AthenaTextStyles.bodyStrong.copyWith(
             color: colors.textPrimary,
           ),
@@ -6723,7 +6767,10 @@ class _GitPanelState extends State<_GitPanel> {
         if (status.changes.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
-            child: Text('工作区干净', style: caption),
+            child: Text(
+              l10n(context, '工作区干净', 'Working tree clean'),
+              style: caption,
+            ),
           )
         else
           for (final change in status.changes)
@@ -6737,15 +6784,15 @@ class _GitPanelState extends State<_GitPanel> {
         if (_selectedPath != null) ...[
           const SizedBox(height: AthenaSpacing.sm),
           if (_loadingDiff)
-            Text('正在加载 diff…', style: caption)
+            Text(l10n(context, '正在加载 diff…', 'Loading diff…'), style: caption)
           else if (_diff != null && _diff!.trim().isNotEmpty)
             _UnifiedDiffCard(text: _diff!)
           else
-            Text('没有差异', style: caption),
+            Text(l10n(context, '没有差异', 'No diff'), style: caption),
         ],
         const SizedBox(height: AthenaSpacing.lg),
         Text(
-          '最近提交',
+          l10n(context, '最近提交', 'Recent commits'),
           style: AthenaTextStyles.bodyStrong.copyWith(
             color: colors.textPrimary,
           ),
@@ -6753,7 +6800,10 @@ class _GitPanelState extends State<_GitPanel> {
         if (status.commits.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AthenaSpacing.xs),
-            child: Text('还没有提交', style: caption),
+            child: Text(
+              l10n(context, '还没有提交', 'No commits yet'),
+              style: caption,
+            ),
           )
         else
           for (final commit in status.commits)
@@ -6831,7 +6881,9 @@ class _SearchPanelState extends State<_SearchPanel> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     if (widget.controller.selectedSessionId == null) {
-      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+      return _PanelHint(
+        text: l10n(context, '请先在左侧打开或新建一个会话', 'Open or create a session first'),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6850,7 +6902,11 @@ class _SearchPanelState extends State<_SearchPanel> {
                   cursorColor: colors.accent,
                   onSubmitted: (_) => unawaited(_search()),
                   decoration: InputDecoration(
-                    hintText: '搜索工作区文本…',
+                    hintText: l10n(
+                      context,
+                      '搜索工作区文本…',
+                      'Search workspace text…',
+                    ),
                     hintStyle: AthenaTextStyles.body.copyWith(
                       color: colors.textPlaceholder,
                     ),
@@ -6881,7 +6937,9 @@ class _SearchPanelState extends State<_SearchPanel> {
               const SizedBox(width: AthenaSpacing.xs),
               _ActionButton(
                 key: const ValueKey('search-submit'),
-                label: _loading ? '搜索中…' : '搜索',
+                label: _loading
+                    ? l10n(context, '搜索中…', 'Searching…')
+                    : l10n(context, '搜索', 'Search'),
                 primary: true,
                 onTap: () => unawaited(_search()),
               ),
@@ -6890,13 +6948,17 @@ class _SearchPanelState extends State<_SearchPanel> {
         ),
         if (_error != null) _PanelError(text: _error!),
         if (_searched && _matches.isEmpty && _error == null)
-          const _PanelHint(text: '没有找到匹配内容')
+          _PanelHint(text: l10n(context, '没有找到匹配内容', 'No matches found'))
         else ...[
           if (_searched)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
               child: Text(
-                '${_matches.length} 条结果',
+                l10n(
+                  context,
+                  '${_matches.length} 条结果',
+                  '${_matches.length} results',
+                ),
                 style: AthenaTextStyles.caption.copyWith(
                   color: colors.textTertiary,
                 ),
@@ -7004,7 +7066,9 @@ class _TerminalPanelState extends State<_TerminalPanel> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     if (widget.controller.selectedSessionId == null) {
-      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+      return _PanelHint(
+        text: l10n(context, '请先在左侧打开或新建一个会话', 'Open or create a session first'),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -7030,7 +7094,13 @@ class _TerminalPanelState extends State<_TerminalPanel> {
               ),
               child: SingleChildScrollView(
                 child: SelectableText(
-                  _output.isEmpty ? '在会话工作目录中执行命令' : _output,
+                  _output.isEmpty
+                      ? l10n(
+                          context,
+                          '在会话工作目录中执行命令',
+                          'Run commands in the session workspace',
+                        )
+                      : _output,
                   style: AthenaTextStyles.codeSmall.copyWith(
                     color: colors.textPrimary,
                   ),
@@ -7059,7 +7129,7 @@ class _TerminalPanelState extends State<_TerminalPanel> {
                   cursorColor: colors.accent,
                   onSubmitted: (_) => unawaited(_run()),
                   decoration: InputDecoration(
-                    hintText: '输入命令…',
+                    hintText: l10n(context, '输入命令…', 'Enter a command…'),
                     hintStyle: AthenaTextStyles.codeSmall.copyWith(
                       color: colors.textPlaceholder,
                     ),
@@ -7090,7 +7160,9 @@ class _TerminalPanelState extends State<_TerminalPanel> {
               const SizedBox(width: AthenaSpacing.xs),
               _ActionButton(
                 key: const ValueKey('terminal-run'),
-                label: _running ? '运行中…' : '运行',
+                label: _running
+                    ? l10n(context, '运行中…', 'Running…')
+                    : l10n(context, '运行', 'Run'),
                 primary: true,
                 onTap: () => unawaited(_run()),
               ),
@@ -7151,7 +7223,9 @@ class _AskPanelState extends State<_AskPanel> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     if (widget.controller.selectedSessionId == null) {
-      return const _PanelHint(text: '请先在左侧打开或新建一个会话');
+      return _PanelHint(
+        text: l10n(context, '请先在左侧打开或新建一个会话', 'Open or create a session first'),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -7162,7 +7236,11 @@ class _AskPanelState extends State<_AskPanel> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '旁路问答不会写入会话线程',
+                l10n(
+                  context,
+                  '旁路问答不会写入会话线程',
+                  'Side questions do not modify the session thread',
+                ),
                 style: AthenaTextStyles.caption.copyWith(
                   color: colors.textTertiary,
                 ),
@@ -7178,7 +7256,11 @@ class _AskPanelState extends State<_AskPanel> {
                 ),
                 cursorColor: colors.accent,
                 decoration: InputDecoration(
-                  hintText: '向当前 Agent 提一个问题…',
+                  hintText: l10n(
+                    context,
+                    '向当前 Agent 提一个问题…',
+                    'Ask the current agent a question…',
+                  ),
                   hintStyle: AthenaTextStyles.body.copyWith(
                     color: colors.textPlaceholder,
                   ),
@@ -7206,7 +7288,9 @@ class _AskPanelState extends State<_AskPanel> {
                 alignment: Alignment.centerRight,
                 child: _ActionButton(
                   key: const ValueKey('ask-submit'),
-                  label: _asking ? '思考中…' : '提问',
+                  label: _asking
+                      ? l10n(context, '思考中…', 'Thinking…')
+                      : l10n(context, '提问', 'Ask'),
                   primary: true,
                   onTap: () => unawaited(_ask()),
                 ),
@@ -7216,9 +7300,9 @@ class _AskPanelState extends State<_AskPanel> {
         ),
         if (_error != null) _PanelError(text: _error!),
         if (_asking)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
-            child: _PanelHint(text: '正在思考…'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: _PanelHint(text: l10n(context, '正在思考…', 'Thinking…')),
           ),
         if (_answer != null)
           Expanded(
