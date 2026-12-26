@@ -1,6 +1,11 @@
+import 'claude_driver.dart';
 import 'driver.dart';
 import 'fake_driver.dart';
 import 'pi_driver.dart';
 
 /// 默认可用的 Agent 驱动集合（按 UI 展示顺序）。
-List<AgentDriver> defaultDrivers() => const [FakeAgentDriver(), PiDriver()];
+List<AgentDriver> defaultDrivers() => const [
+  FakeAgentDriver(),
+  ClaudeDriver(),
+  PiDriver(),
+];

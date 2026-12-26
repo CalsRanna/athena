@@ -1,0 +1,343 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:athena_core/athena_core.dart';
+
+import 'driver.dart';
+import 'executable.dart';
+import 'tool_kind_guess.dart';
+
+/// Claude Code 驱动：用双向 stream-json 与一个长期运行的 `claude` 进程通信。
+///
+/// 进程按回合读写 NDJSON；取消时终止进程，下一次回合用 `--resume <session_id>`
+/// 重新拉起并继续同一个会话。
+class ClaudeDriver implements AgentDriver {
+  const ClaudeDriver({
+    this.executable = 'claude',
+    this.launchPrefix = const [],
+  });
+
+  @override
+  final String executable;
+
+  /// 测试用：可执行文件之后追加的参数前缀（例如 dart 脚本路径）。
+  final List<String> launchPrefix;
+
+  @override
+  String get id => 'claude-code';
+
+  @override
+  String get name => 'Claude Code';
+
+  @override
+  bool get isAvailable => findExecutable(executable) != null;
+
+  @override
+  Future<AgentSession> start({required String cwd}) async {
+    final session = _ClaudeSession(this, cwd);
+    await session.start();
+    return session;
+  }
+}
+
+class _ClaudeSession implements AgentSession {
+  _ClaudeSession(this._driver, this._cwd);
+
+  final ClaudeDriver _driver;
+  final String _cwd;
+  Process? _process;
+  StreamSubscription<String>? _stdoutSubscription;
+  StreamSubscription<String>? _stderrSubscription;
+  final List<String> _stderrTail = [];
+  String? _sessionId;
+  _ClaudeTurn? _activeTurn;
+  bool _disposed = false;
+  bool _cancelling = false;
+
+  @override
+  String? get agentSessionId => _sessionId;
+
+  Future<void> start() async {
+    await Directory(_cwd).create(recursive: true);
+    await _spawn();
+  }
+
+  Future<void> _spawn() async {
+    final executablePath =
+        findExecutable(_driver.executable) ?? _driver.executable;
+    final args = [
+      ..._driver.launchPrefix,
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--input-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages',
+      '--dangerously-skip-permissions',
+      if (_sessionId != null) ...['--resume', _sessionId!],
+    ];
+    final process = await Process.start(
+      executablePath,
+      args,
+      workingDirectory: _cwd,
+    );
+    _process = process;
+    _cancelling = false;
+    _stdoutSubscription = process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(_handleLine);
+    _stderrSubscription = process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(_rememberStderr);
+    unawaited(process.exitCode.then((code) => _handleExit(process, code)));
+  }
+
+  void _rememberStderr(String line) {
+    if (line.trim().isEmpty) return;
+    _stderrTail.add(line);
+    if (_stderrTail.length > 20) _stderrTail.removeAt(0);
+  }
+
+  void _handleLine(String line) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) return;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(trimmed);
+    } on FormatException {
+      return;
+    }
+    if (decoded is! Map) return;
+    _handleRecord(decoded.cast<String, Object?>());
+  }
+
+  void _handleRecord(Map<String, Object?> record) {
+    final sid = record['session_id'];
+    if (sid is String && sid.isNotEmpty) _sessionId = sid;
+
+    final turn = _activeTurn;
+    if (turn == null || turn.closed) return;
+
+    switch (record['type']) {
+      case 'stream_event':
+        final event = record['event'];
+        if (event is! Map) return;
+        if (event['type'] != 'content_block_delta') return;
+        final delta = event['delta'];
+        if (delta is! Map) return;
+        if (delta['type'] == 'text_delta' && delta['text'] is String) {
+          _emit(turn, DriverTextDelta(delta['text'] as String));
+        } else if (delta['type'] == 'thinking_delta' &&
+            delta['thinking'] is String) {
+          _emit(turn, DriverThoughtDelta(delta['thinking'] as String));
+        }
+      case 'assistant':
+        final message = record['message'];
+        if (message is! Map) return;
+        final content = message['content'];
+        if (content is! List) return;
+        for (final block in content) {
+          if (block is! Map || block['type'] != 'tool_use') continue;
+          final id = block['id'];
+          if (id is! String || !turn.seenToolIds.add(id)) continue;
+          final name = block['name'] is String
+              ? block['name'] as String
+              : 'tool';
+          final input = block['input'];
+          _emit(
+            turn,
+            DriverToolStarted(
+              id: id,
+              title: name,
+              toolKind: guessToolKind(name),
+              rawInput: input == null ? null : jsonEncode(input),
+            ),
+          );
+        }
+      case 'user':
+        final message = record['message'];
+        if (message is! Map) return;
+        final content = message['content'];
+        if (content is! List) return;
+        for (final block in content) {
+          if (block is! Map || block['type'] != 'tool_result') continue;
+          final toolUseId = block['tool_use_id'];
+          if (toolUseId is! String) continue;
+          final failed = block['is_error'] == true;
+          _emit(
+            turn,
+            DriverToolUpdated(
+              id: toolUseId,
+              status: failed ? ToolStatus.failed : ToolStatus.completed,
+              content: [
+                MarkdownToolContent(
+                  markdown: _toolResultMarkdown(block['content']),
+                ),
+              ],
+            ),
+          );
+        }
+      case 'result':
+        final isError = record['is_error'] == true;
+        if (isError) {
+          final message = record['result'];
+          final subtype = record['subtype'];
+          _emit(
+            turn,
+            DriverError(
+              message is String && message.trim().isNotEmpty
+                  ? message
+                  : 'Claude Code 回合失败：${subtype ?? 'unknown'}',
+            ),
+          );
+        }
+        _finishTurn(turn, StopReason.endTurn);
+      case 'control_request':
+        final requestId = record['request_id'];
+        _write({
+          'type': 'control_response',
+          'response': {
+            'subtype': 'error',
+            'request_id': requestId,
+            'error': 'Unsupported control request',
+          },
+        });
+    }
+  }
+
+  String _toolResultMarkdown(Object? content) {
+    if (content is String) return content;
+    if (content is! List) return '';
+    final parts = <String>[];
+    for (final item in content) {
+      if (item is Map && item['type'] == 'text' && item['text'] is String) {
+        parts.add(item['text'] as String);
+      }
+    }
+    return parts.join();
+  }
+
+  void _write(Map<String, Object?> record) {
+    final process = _process;
+    if (process == null) return;
+    try {
+      process.stdin.writeln(jsonEncode(record));
+    } on Object {
+      // 管道已关闭，由退出处理统一收尾。
+    }
+  }
+
+  void _emit(_ClaudeTurn turn, DriverEvent event) {
+    if (turn.closed) return;
+    turn.controller.add(event);
+  }
+
+  void _finishTurn(_ClaudeTurn turn, StopReason stopReason) {
+    if (turn.closed) return;
+    turn.closed = true;
+    if (identical(_activeTurn, turn)) _activeTurn = null;
+    turn.controller.add(DriverTurnEnded(stopReason: stopReason));
+    unawaited(turn.controller.close());
+  }
+
+  @override
+  Stream<DriverEvent> runTurn(AgentTurnInput input) {
+    final controller = StreamController<DriverEvent>();
+    final turn = _ClaudeTurn(controller);
+    _activeTurn = turn;
+    controller.onCancel = () {
+      if (identical(_activeTurn, turn)) _activeTurn = null;
+    };
+    unawaited(_beginTurn(input, turn));
+    return controller.stream;
+  }
+
+  Future<void> _beginTurn(AgentTurnInput input, _ClaudeTurn turn) async {
+    if (_process == null) {
+      try {
+        await _spawn();
+      } on Object catch (error) {
+        if (turn.closed) return;
+        _emit(turn, DriverError(formatPortErrorMessage(error)));
+        _finishTurn(turn, StopReason.cancelled);
+        return;
+      }
+    }
+    if (turn.closed) return;
+    final parts = <Map<String, Object?>>[];
+    for (final content in input.content) {
+      if (content is TextUserContent) {
+        parts.add({'type': 'text', 'text': content.text});
+      }
+    }
+    if (parts.isEmpty) {
+      parts.add({'type': 'text', 'text': input.text});
+    }
+    _write({
+      'type': 'user',
+      'message': {'role': 'user', 'content': parts},
+    });
+  }
+
+  @override
+  Future<void> cancel() async {
+    final process = _process;
+    if (process == null) return;
+    _cancelling = true;
+    process.kill(ProcessSignal.sigterm);
+  }
+
+  void _handleExit(Process process, int code) {
+    if (!identical(_process, process)) return;
+    _process = null;
+    final turn = _activeTurn;
+    if (_cancelling) {
+      _cancelling = false;
+      if (turn != null && !turn.closed) {
+        _finishTurn(turn, StopReason.cancelled);
+      }
+      return;
+    }
+    if (_disposed) return;
+    final reason = _stderrTail.isEmpty ? '' : ': ${_stderrTail.last}';
+    final message = 'Claude Code 进程已退出（code $code）$reason';
+    if (turn != null && !turn.closed) {
+      _emit(turn, DriverError(message));
+      _finishTurn(turn, StopReason.cancelled);
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    final turn = _activeTurn;
+    if (turn != null && !turn.closed) {
+      turn.closed = true;
+      _activeTurn = null;
+      await turn.controller.close();
+    }
+    final process = _process;
+    _process = null;
+    try {
+      await process?.stdin.close();
+    } on Object {
+      // 忽略。
+    }
+    process?.kill(ProcessSignal.sigterm);
+    await _stdoutSubscription?.cancel();
+    await _stderrSubscription?.cancel();
+  }
+}
+
+class _ClaudeTurn {
+  _ClaudeTurn(this.controller);
+
+  final StreamController<DriverEvent> controller;
+  bool closed = false;
+  final Set<String> seenToolIds = {};
+}

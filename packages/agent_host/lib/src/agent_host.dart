@@ -637,7 +637,8 @@ class AgentHost {
     branch: null,
     pinnedAt: null,
     archivedAt: session.archivedAt,
-    acpSessionId: session.agentSessionId,
+    acpSessionId:
+        session.driverSession?.agentSessionId ?? session.agentSessionId,
     model: null,
   );
 
@@ -645,7 +646,8 @@ class AgentHost {
     id: session.id,
     agentId: session.agentId,
     projectPath: session.projectPath,
-    acpSessionId: session.agentSessionId,
+    acpSessionId:
+        session.driverSession?.agentSessionId ?? session.agentSessionId,
     status: session.status,
     title: session.title,
     error: session.error == null ? null : SessionError(message: session.error!),
