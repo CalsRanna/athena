@@ -17,7 +17,7 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 | `packages/core/lib/src/thread/thread_patch.dart` | `src/shared/thread.ts` | `Patch` 全部 7 种 op、`PatchBatch` |
 | `packages/core/lib/src/session/session.dart` | `src/shared/agent-host.ts`、`thread.ts` | `SessionStatus`、`SessionAttention`、`SessionOrigin`、`SessionSummary`（核心字段）、`SessionView`（核心字段）、`SessionSnapshot`、`OlderPage`、`PageWindow` |
 | `packages/core/lib/src/protocol/daemon_endpoint.dart` | —（本地 daemon 发现） | `DaemonEndpoint`：`host` / `port` / `token` / `pid` 与 `wsUri` |
-| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 75 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart`、`remote_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
+| `packages/core/lib/src/protocol/host_contract.dart` | `src/shared/agent-host.ts` | `AgentInfo`；`HostMethods` 81 个方法（`agents.list`、`sessions.*`、`files.*`、`git.*`、`terminal.run`、`routines.*`、`workflows.*`、`usage.summary`）及 `workspace_contract.dart`、`routine_contract.dart`、`workflow_contract.dart`、`usage_contract.dart`、`artifact_contract.dart`、`extension_contract.dart`、`tools_contract.dart`、`remote_contract.dart` 中对应的参数/结果类型；事件 `session.patches` / `session.summary` / `session.removed`；`SessionsListParams`、`SessionsCreateParams`、`SessionsForkParams`、`SessionsHandoffParams`、`SessionIdParams`、`SessionsSnapshotParams`、`SessionsPromptParams`、`SessionListDelta` |
 
 ## 本地 daemon 传输
 
@@ -39,7 +39,8 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   `skills.list/create/update/delete`、`mcp.list/create/update/delete`、
   `bots.list/create/update/delete`、`marketplace.list/install`；`tools.list`、
   `browser.navigate/click/back/snapshot`、`devices.list`、`computer.screenshot`；
-  `remote.status`、`remote.createPairing`、`remote.cancelPairing`、`remote.configure`；事件：`session.patches`、`session.summary`、`session.removed`。
+  `remote.status`、`remote.createPairing`、`remote.cancelPairing`、`remote.configure`；
+  `ssh.targets.list/create/delete/test`、`ssh.tunnel.open/close`；事件：`session.patches`、`session.summary`、`session.removed`。
 - 当前由 `packages/agent_host` 的 M0 假驱动产出会话与流式补丁，真实 Agent 驱动在 M1 接入。
 
 ## Agent 驱动
@@ -178,9 +179,14 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
 - SSH 隧道：`packages/remote_host/lib/src/ssh_deploy.dart` 提供 `SshTarget`、
   `buildSshTunnelArgs` 与 `startSshTunnel`，生成 `ssh -N -L <local>:127.0.0.1:<remote>`
   本地端口转发参数/进程，用于访问远端 `athena_daemon serve --host 127.0.0.1` 的 daemon。
-  桌面端的远程主机管理与一键部署尚未实现。
+  `SshTargetManager` 把远程主机目标持久化到 `<athenaHome>/ssh_targets.json`（名称、host、
+  user、SSH 端口、本地/远端端口），管理受管 `ssh -N -L` 子进程：
+  `ssh.targets.list/create/delete/test` 与 `ssh.tunnel.open/close`；`ssh.targets.test` 以
+  `ssh -o BatchMode=yes -o ConnectTimeout=5 ... echo athena-ok` 探测连通性。
+  桌面「远程」面板的「SSH 远程主机」区可添加/删除目标、测试 SSH、打开/关闭隧道。
 - 桌面「远程」面板包含中继设置输入框与「应用中继设置」按钮，可运行时切换直连/中继。
-- 尚未实现：原生移动端 App（当前手机端为响应式 Web 页面）、桌面端多远程主机管理列表与 SSH 一键部署。
+- 尚未实现：原生移动端 App（当前手机端为响应式 Web 页面）与远端 daemon 一键安装部署
+  （当前需在远端已有代码的前提下手动启动 `athena_daemon serve --host 127.0.0.1` 再打开隧道）。
 
 ### 内置工具与 MCP 服务器
 

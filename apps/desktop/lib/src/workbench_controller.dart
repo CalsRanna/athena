@@ -884,6 +884,68 @@ class WorkbenchController extends ChangeNotifier {
     return RemoteStatus.fromJson(jsonValueMap(result, r'$.remoteConfigure'));
   }
 
+  /// 列出 SSH 远程主机目标。
+  Future<List<SshTargetInfo>> listSshTargets() async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.sshTargetsList,
+      const {},
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        SshTargetInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  /// 添加 SSH 远程主机目标。
+  Future<SshTargetInfo> createSshTarget(SshTargetCreateParams params) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.sshTargetsCreate,
+      params.toJson(),
+    );
+    return SshTargetInfo.fromJson(jsonValueMap(result, r'$.sshTargetsCreate'));
+  }
+
+  /// 删除 SSH 远程主机目标（同时关闭其隧道）。
+  Future<void> deleteSshTarget(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    await _connection.request(
+      HostMethods.sshTargetsDelete,
+      SshTargetIdParams(id: id).toJson(),
+    );
+  }
+
+  /// 测试 SSH 连通性。
+  Future<SshTestResult> testSshTarget(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.sshTargetsTest,
+      SshTargetIdParams(id: id).toJson(),
+    );
+    return SshTestResult.fromJson(jsonValueMap(result, r'$.sshTest'));
+  }
+
+  /// 打开目标对应的 SSH 本地端口转发。
+  Future<SshTunnelResult> openSshTunnel(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.sshTunnelOpen,
+      SshTargetIdParams(id: id).toJson(),
+    );
+    return SshTunnelResult.fromJson(jsonValueMap(result, r'$.sshTunnel'));
+  }
+
+  /// 关闭目标对应的 SSH 隧道。
+  Future<SshTunnelResult> closeSshTunnel(String id) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    final result = await _connection.request(
+      HostMethods.sshTunnelClose,
+      SshTargetIdParams(id: id).toJson(),
+    );
+    return SshTunnelResult.fromJson(jsonValueMap(result, r'$.sshTunnel'));
+  }
+
   /// 读取远程访问状态。
   Future<RemoteStatus> remoteStatus() async {
     if (!isConnected) throw StateError('未连接 daemon');

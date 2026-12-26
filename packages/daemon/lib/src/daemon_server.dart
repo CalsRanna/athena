@@ -35,6 +35,7 @@ class DaemonServer {
     required this._remotePort,
     required this._relayUrl,
     required this._relayToken,
+    required this._sshTargets,
   });
 
   static Future<DaemonServer> start({
@@ -56,6 +57,8 @@ class DaemonServer {
     int remotePort = 0,
     String? relayUrl,
     String? relayToken,
+    SshTargetManager? sshTargets,
+    String? sshTargetsPath,
   }) async {
     final http = await HttpServer.bind(host, port);
     final registry =
@@ -85,6 +88,14 @@ class DaemonServer {
           publishedDir: artifactPublishedDir,
         );
     await store.load();
+    final targets =
+        sshTargets ??
+        SshTargetManager(
+          storePath:
+              sshTargetsPath ??
+              '${athenaHome()}${Platform.pathSeparator}ssh_targets.json',
+        );
+    await targets.load();
     final server = DaemonServer._(
       http: http,
       host: host,
@@ -99,6 +110,7 @@ class DaemonServer {
       remotePort: remotePort,
       relayUrl: relayUrl,
       relayToken: relayToken,
+      sshTargets: targets,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -128,6 +140,7 @@ class DaemonServer {
   String? _relayUrl;
   String? _relayToken;
   RemoteHost? _remote;
+  final SshTargetManager _sshTargets;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
   final ComputerTools _computerTools = ComputerTools();
@@ -694,6 +707,31 @@ class DaemonServer {
           pairedConnections: 0,
           pairing: null,
         ).toJson();
+      case HostMethods.sshTargetsList:
+        return _sshTargets.list().map((target) => target.toJson()).toList();
+      case HostMethods.sshTargetsCreate:
+        final target = await _sshTargets.create(
+          SshTargetCreateParams.fromJson(params),
+        );
+        return target.toJson();
+      case HostMethods.sshTargetsDelete:
+        await _sshTargets.delete(SshTargetIdParams.fromJson(params).id);
+        return null;
+      case HostMethods.sshTargetsTest:
+        final result = await _sshTargets.test(
+          SshTargetIdParams.fromJson(params).id,
+        );
+        return result.toJson();
+      case HostMethods.sshTunnelOpen:
+        final result = await _sshTargets.openTunnel(
+          SshTargetIdParams.fromJson(params).id,
+        );
+        return result.toJson();
+      case HostMethods.sshTunnelClose:
+        final result = await _sshTargets.closeTunnel(
+          SshTargetIdParams.fromJson(params).id,
+        );
+        return result.toJson();
       case HostMethods.usageSummary:
         return _agentHost.usageSummary().toJson();
       case HostMethods.workflowsApprove:
@@ -732,6 +770,7 @@ class DaemonServer {
     if (_closed) return;
     _closed = true;
     _browser.dispose();
+    _sshTargets.closeAll();
     await _remote?.close();
     await _routines.close();
     await _workflows.close();

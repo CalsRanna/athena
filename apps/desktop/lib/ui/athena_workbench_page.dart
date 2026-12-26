@@ -5034,7 +5034,14 @@ class _RemotePanel extends StatefulWidget {
 class _RemotePanelState extends State<_RemotePanel> {
   final TextEditingController _relayUrl = TextEditingController();
   final TextEditingController _relayToken = TextEditingController();
+  final TextEditingController _sshName = TextEditingController();
+  final TextEditingController _sshHost = TextEditingController();
+  final TextEditingController _sshUser = TextEditingController();
+  final TextEditingController _sshPort = TextEditingController();
+  final TextEditingController _localPort = TextEditingController(text: '4567');
+  final TextEditingController _remotePort = TextEditingController(text: '4567');
   RemoteStatus? _status;
+  List<SshTargetInfo> _targets = const [];
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -5050,6 +5057,12 @@ class _RemotePanelState extends State<_RemotePanel> {
   void dispose() {
     _relayUrl.dispose();
     _relayToken.dispose();
+    _sshName.dispose();
+    _sshHost.dispose();
+    _sshUser.dispose();
+    _sshPort.dispose();
+    _localPort.dispose();
+    _remotePort.dispose();
     super.dispose();
   }
 
@@ -5060,12 +5073,14 @@ class _RemotePanelState extends State<_RemotePanel> {
     });
     try {
       final status = await widget.controller.remoteStatus();
+      final targets = await widget.controller.listSshTargets();
       if (!mounted) return;
       if (_relayUrl.text.isEmpty && status.relayUrl != null) {
         _relayUrl.text = status.relayUrl!;
       }
       setState(() {
         _status = status;
+        _targets = targets;
         _loading = false;
       });
     } on Object catch (error) {
@@ -5087,9 +5102,11 @@ class _RemotePanelState extends State<_RemotePanel> {
       await action();
       if (!mounted) return;
       final status = await widget.controller.remoteStatus();
+      final targets = await widget.controller.listSshTargets();
       if (!mounted) return;
       setState(() {
         _status = status;
+        _targets = targets;
         _busy = false;
       });
     } on Object catch (error) {
@@ -5133,6 +5150,227 @@ class _RemotePanelState extends State<_RemotePanel> {
         if (status.relayUrl != null) _relayUrl.text = status.relayUrl!;
       }
     });
+  }
+
+  Future<void> _createSshTarget() async {
+    final name = _sshName.text.trim();
+    final host = _sshHost.text.trim();
+    if (name.isEmpty || host.isEmpty) {
+      setState(() => _error = '请填写远程主机名称与地址');
+      return;
+    }
+    final localPort = int.tryParse(_localPort.text.trim()) ?? 4567;
+    final remotePort = int.tryParse(_remotePort.text.trim()) ?? 4567;
+    final sshPortText = _sshPort.text.trim();
+    final sshPort = sshPortText.isEmpty ? null : int.tryParse(sshPortText);
+    _message = null;
+    await _run(() async {
+      final target = await widget.controller.createSshTarget(
+        SshTargetCreateParams(
+          name: name,
+          host: host,
+          user: _sshUser.text.trim().isEmpty ? null : _sshUser.text.trim(),
+          sshPort: sshPort,
+          localPort: localPort,
+          remotePort: remotePort,
+        ),
+      );
+      _sshName.clear();
+      _sshHost.clear();
+      _sshUser.clear();
+      _sshPort.clear();
+      _message = '已添加远程主机：${target.name}';
+    });
+  }
+
+  Future<void> _testSshTarget(SshTargetInfo target) async {
+    _message = null;
+    await _run(() async {
+      final result = await widget.controller.testSshTarget(target.id);
+      _message =
+          '${target.name} SSH 测试${result.ok ? '成功' : '失败'}：${result.output}';
+    });
+  }
+
+  Future<void> _toggleSshTunnel(SshTargetInfo target) async {
+    _message = null;
+    await _run(() async {
+      if (target.tunnelRunning) {
+        await widget.controller.closeSshTunnel(target.id);
+        _message = '已关闭隧道：${target.name}';
+      } else {
+        final result = await widget.controller.openSshTunnel(target.id);
+        _message =
+            '隧道${result.running ? '已开启' : '开启失败'}：${target.name}'
+            '（本地 ${result.localPort} → 远端 ${result.remotePort}）';
+      }
+    });
+  }
+
+  Future<void> _deleteSshTarget(SshTargetInfo target) async {
+    _message = null;
+    await _run(() async {
+      await widget.controller.deleteSshTarget(target.id);
+      _message = '已删除远程主机：${target.name}';
+    });
+  }
+
+  List<Widget> _buildSshSection(BuildContext context, TextStyle caption) {
+    final colors = context.colors;
+    return [
+      const SizedBox(height: AthenaSpacing.md),
+      Text(
+        'SSH 远程主机',
+        style: AthenaTextStyles.bodyStrong.copyWith(color: colors.textPrimary),
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      Text(
+        '通过 ssh -N -L 建立本地端口转发，访问远端 Athena daemon；可先测试 SSH 连通性。',
+        style: caption,
+      ),
+      const SizedBox(height: AthenaSpacing.sm),
+      if (_targets.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+          child: Text('还没有远程主机', style: caption),
+        )
+      else
+        for (final target in _targets)
+          Container(
+            key: ValueKey('ssh-target-${target.id}'),
+            margin: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            decoration: BoxDecoration(
+              color: colors.bgSurface,
+              borderRadius: BorderRadius.circular(AthenaRadius.md),
+              border: Border.all(
+                color: colors.borderDefault,
+                width: AthenaSize.borderWidth,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        target.name,
+                        style: AthenaTextStyles.bodyStrong.copyWith(
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      target.tunnelRunning ? '隧道已开启' : '未开启',
+                      style: AthenaTextStyles.caption.copyWith(
+                        color: target.tunnelRunning
+                            ? colors.success
+                            : colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AthenaSpacing.xs),
+                Text(
+                  '${target.user == null ? '' : '${target.user}@'}'
+                  '${target.host}'
+                  '${target.sshPort == null ? '' : ':${target.sshPort}'}'
+                  ' · 本地 ${target.localPort} → 远端 ${target.remotePort}',
+                  style: caption,
+                ),
+                const SizedBox(height: AthenaSpacing.sm),
+                Wrap(
+                  spacing: AthenaSpacing.xs,
+                  runSpacing: AthenaSpacing.xs,
+                  children: [
+                    _ActionButton(
+                      key: ValueKey('ssh-target-test-${target.id}'),
+                      label: '测试 SSH',
+                      onTap: _busy
+                          ? () {}
+                          : () => unawaited(_testSshTarget(target)),
+                    ),
+                    _ActionButton(
+                      key: ValueKey('ssh-target-tunnel-${target.id}'),
+                      label: target.tunnelRunning ? '关闭隧道' : '打开隧道',
+                      primary: !target.tunnelRunning,
+                      onTap: _busy
+                          ? () {}
+                          : () => unawaited(_toggleSshTunnel(target)),
+                    ),
+                    _ActionButton(
+                      key: ValueKey('ssh-target-delete-${target.id}'),
+                      label: '删除',
+                      onTap: _busy
+                          ? () {}
+                          : () => unawaited(_deleteSshTarget(target)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      _panelTextField(
+        context,
+        key: const ValueKey('ssh-target-name'),
+        controller: _sshName,
+        hint: '名称（如 开发机）',
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      _panelTextField(
+        context,
+        key: const ValueKey('ssh-target-host'),
+        controller: _sshHost,
+        hint: '主机地址（host 或 IP）',
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      _panelTextField(
+        context,
+        key: const ValueKey('ssh-target-user'),
+        controller: _sshUser,
+        hint: 'SSH 用户名（可选）',
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      _panelTextField(
+        context,
+        key: const ValueKey('ssh-target-ssh-port'),
+        controller: _sshPort,
+        hint: 'SSH 端口（可选，默认 22）',
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      Row(
+        children: [
+          Expanded(
+            child: _panelTextField(
+              context,
+              key: const ValueKey('ssh-target-local-port'),
+              controller: _localPort,
+              hint: '本地端口',
+            ),
+          ),
+          const SizedBox(width: AthenaSpacing.xs),
+          Expanded(
+            child: _panelTextField(
+              context,
+              key: const ValueKey('ssh-target-remote-port'),
+              controller: _remotePort,
+              hint: '远端端口',
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: AthenaSpacing.xs),
+      Align(
+        alignment: Alignment.centerRight,
+        child: _ActionButton(
+          key: const ValueKey('ssh-target-create'),
+          label: '添加远程主机',
+          primary: true,
+          onTap: () => unawaited(_createSshTarget()),
+        ),
+      ),
+    ];
   }
 
   @override
@@ -5340,6 +5578,7 @@ class _RemotePanelState extends State<_RemotePanel> {
                     ),
                   ),
                 ],
+                ..._buildSshSection(context, caption),
               ],
             ],
           ),

@@ -113,9 +113,9 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
 - **扩展生态**：「扩展」标签分插件 / Skills / MCP / 市场 / Bots；插件从本地目录或内置 Marketplace 安装到 `~/.athena/extensions/plugins/<id>/` 沙箱目录，启用后其 `instructions` 注入所有 Agent 回合提示词、`env` 注入所有 Agent 进程环境变量；Skills（内置 + 自定义）启用后同样注入所有 Agent；可管理 MCP 服务器配置与 Bot 角色；Marketplace 内置离线目录可一键安装插件或 Skill；
 - **内置工具**：「工具」标签提供内置浏览器（输入网址抓取页面、展示标题/正文/可点击链接、前进后退）与页面点击流程；`packages/daemon/bin/athena_mcp.dart` 以 MCP stdio 暴露 `browser_navigate` / `browser_click` / `browser_back` / `browser_snapshot` 工具，daemon 默认启动 Claude Code 会话时自动通过 `--mcp-config` 接入，Agent 可调用这些工具完成页面导航与点击；同时支持查看 Android（adb）与 iOS 模拟器（simctl）设备列表、macOS 屏幕截图；
 - **远程访问**：「远程」标签生成 LAN 配对二维码（含一次性配对密钥与 6 位确认码），手机扫码在浏览器打开内嵌 Web 审批客户端；握手后使用配对密钥与随机数派生的 HMAC-SHA256 加密通道（HMAC-CTR + 认证标签，每条消息递增序号），Web 客户端可查看待授权会话与操作并提交允许/拒绝，daemon 实时转发会话事件；
-- **自建 relay 与 SSH 隧道**：`packages/remote_host/bin/athena_relay.dart` 提供自建中继服务器（`/relay` WebSocket 转发加密帧、`/client` Web 客户端、host token 校验）；daemon 以 `--relay http://relay-host:4570 --relay-token <token>` 启用（或在桌面「远程」面板的「中继设置」中运行时切换）后，配对二维码指向 relay 的 `/client?channel=...`，主机连出 relay，无需暴露本机端口；`remote_host` 还提供 `buildSshTunnelArgs` / `startSshTunnel` 生成 SSH 本地端口转发命令用于访问远端 daemon；
+- **自建 relay 与 SSH 隧道**：`packages/remote_host/bin/athena_relay.dart` 提供自建中继服务器（`/relay` WebSocket 转发加密帧、`/client` Web 客户端、host token 校验）；daemon 以 `--relay http://relay-host:4570 --relay-token <token>` 启用（或在桌面「远程」面板的「中继设置」中运行时切换）后，配对二维码指向 relay 的 `/client?channel=...`，主机连出 relay，无需暴露本机端口；`remote_host` 还提供 `buildSshTunnelArgs` / `startSshTunnel` 生成 SSH 本地端口转发命令，并在「远程」面板「SSH 远程主机」区管理目标（添加/删除、测试 SSH 连通性、打开/关闭 `ssh -N -L` 隧道）；
 - 协议核心（port-rpc 信封、线程模型、会话快照、Host 事件、`AgentInfo`）已移植到 `athena_core`，
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
 M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查）。
-M8 进行中：已完成 LAN E2EE 配对、手机扫码 Web 审批客户端、「远程」面板、自建 relay 与 SSH 隧道命令工具；桌面端远程主机管理与原生移动端待做，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M8 进行中：已完成 LAN E2EE 配对、手机扫码 Web 审批客户端、「远程」面板、自建 relay、SSH 远程主机与隧道管理；远端 daemon 一键安装部署与原生移动端待做，见 [docs/ROADMAP.md](docs/ROADMAP.md)。

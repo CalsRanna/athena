@@ -67,6 +67,7 @@ class _RemoteConnection implements DaemonConnection {
   RemotePairingOffer? pairing;
   String? relayUrl;
   String? relayToken;
+  final List<SshTargetInfo> targets = [];
 
   @override
   Stream<HostEvent> get events => _events.stream;
@@ -132,6 +133,49 @@ class _RemoteConnection implements DaemonConnection {
       case HostMethods.remoteCancelPairing:
         pairing = null;
         return null;
+      case HostMethods.sshTargetsList:
+        return [for (final target in targets) target.toJson()];
+      case HostMethods.sshTargetsCreate:
+        final map = (params! as Map).cast<String, Object?>();
+        final target = SshTargetInfo(
+          id: 'ssh-1',
+          name: map['name']! as String,
+          host: map['host']! as String,
+          user: map['user'] as String?,
+          sshPort: map['sshPort'] as int?,
+          localPort: map['localPort']! as int,
+          remotePort: map['remotePort']! as int,
+          tunnelRunning: false,
+          createdAt: 1,
+        );
+        targets.add(target);
+        return target.toJson();
+      case HostMethods.sshTargetsDelete:
+        final id = (params! as Map)['id'] as String;
+        targets.removeWhere((item) => item.id == id);
+        return null;
+      case HostMethods.sshTargetsTest:
+        return const SshTestResult(ok: true, output: 'athena-ok').toJson();
+      case HostMethods.sshTunnelOpen:
+        final id = (params! as Map)['id'] as String;
+        final index = targets.indexWhere((item) => item.id == id);
+        final target = targets[index].copyWith(tunnelRunning: true);
+        targets[index] = target;
+        return SshTunnelResult(
+          running: true,
+          localPort: target.localPort,
+          remotePort: target.remotePort,
+        ).toJson();
+      case HostMethods.sshTunnelClose:
+        final id = (params! as Map)['id'] as String;
+        final index = targets.indexWhere((item) => item.id == id);
+        final target = targets[index].copyWith(tunnelRunning: false);
+        targets[index] = target;
+        return SshTunnelResult(
+          running: false,
+          localPort: target.localPort,
+          remotePort: target.remotePort,
+        ).toJson();
       default:
         throw StateError('Unhandled method: $method');
     }
@@ -215,5 +259,71 @@ void main() {
     expect(find.text('已取消配对'), findsOneWidget);
     expect(find.byKey(const ValueKey('remote-qr')), findsNothing);
     expect(find.byKey(const ValueKey('remote-create-pairing')), findsOneWidget);
+
+    // SSH 远程主机管理。
+    Future<void> scrollRemote(String key) async {
+      final finder = find.byKey(ValueKey(key));
+      if (finder.evaluate().isNotEmpty) {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        return;
+      }
+      await tester.scrollUntilVisible(
+        finder,
+        250,
+        scrollable: find
+            .descendant(
+              of: find.byKey(const ValueKey('remote-scroll')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await scrollRemote('ssh-target-name');
+    await tester.enterText(
+      find.byKey(const ValueKey('ssh-target-name')),
+      '开发机',
+    );
+    await scrollRemote('ssh-target-host');
+    await tester.enterText(
+      find.byKey(const ValueKey('ssh-target-host')),
+      'dev.example.com',
+    );
+    await scrollRemote('ssh-target-user');
+    await tester.enterText(
+      find.byKey(const ValueKey('ssh-target-user')),
+      'cals',
+    );
+    await scrollRemote('ssh-target-create');
+    await tester.tap(find.byKey(const ValueKey('ssh-target-create')));
+    await tester.pumpAndSettle();
+    expect(connection.targets.single.name, '开发机');
+    expect(connection.targets.single.user, 'cals');
+
+    await scrollRemote('ssh-target-ssh-1');
+    expect(find.textContaining('cals@dev.example.com'), findsOneWidget);
+
+    await scrollRemote('ssh-target-test-ssh-1');
+    await tester.tap(find.byKey(const ValueKey('ssh-target-test-ssh-1')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('SSH 测试成功'), findsOneWidget);
+
+    await scrollRemote('ssh-target-tunnel-ssh-1');
+    await tester.tap(find.byKey(const ValueKey('ssh-target-tunnel-ssh-1')));
+    await tester.pumpAndSettle();
+    expect(connection.targets.single.tunnelRunning, isTrue);
+    expect(find.text('隧道已开启'), findsOneWidget);
+
+    await scrollRemote('ssh-target-tunnel-ssh-1');
+    await tester.tap(find.byKey(const ValueKey('ssh-target-tunnel-ssh-1')));
+    await tester.pumpAndSettle();
+    expect(connection.targets.single.tunnelRunning, isFalse);
+
+    await scrollRemote('ssh-target-delete-ssh-1');
+    await tester.tap(find.byKey(const ValueKey('ssh-target-delete-ssh-1')));
+    await tester.pumpAndSettle();
+    expect(connection.targets, isEmpty);
   });
 }

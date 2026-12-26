@@ -96,6 +96,7 @@ void main() {
       artifactExportDir: '${routineDir.path}/exports',
       artifactPublishedDir: '${routineDir.path}/published',
       extensionsDir: '${routineDir.path}/extensions',
+      sshTargetsPath: '${routineDir.path}/ssh_targets.json',
     );
   });
 

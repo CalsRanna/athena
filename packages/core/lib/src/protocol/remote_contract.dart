@@ -90,3 +90,153 @@ class RemoteConfigureParams {
     ...withOptional({}, 'relayToken', relayToken),
   };
 }
+
+/// 一个通过 SSH 访问的远程主机目标。
+class SshTargetInfo {
+  const SshTargetInfo({
+    required this.id,
+    required this.name,
+    required this.host,
+    required this.user,
+    required this.sshPort,
+    required this.localPort,
+    required this.remotePort,
+    required this.tunnelRunning,
+    required this.createdAt,
+  });
+
+  factory SshTargetInfo.fromJson(JsonMap json) => SshTargetInfo(
+    id: jsonString(json, 'id'),
+    name: jsonString(json, 'name'),
+    host: jsonString(json, 'host'),
+    user: jsonStringOrNull(json, 'user'),
+    sshPort: jsonIntOrNull(json, 'sshPort'),
+    localPort: jsonInt(json, 'localPort'),
+    remotePort: jsonInt(json, 'remotePort'),
+    tunnelRunning: json['tunnelRunning'] == true,
+    createdAt: jsonIntOrNull(json, 'createdAt') ?? 0,
+  );
+
+  final String id;
+  final String name;
+  final String host;
+  final String? user;
+  final int? sshPort;
+  final int localPort;
+  final int remotePort;
+  final bool tunnelRunning;
+  final int createdAt;
+
+  SshTargetInfo copyWith({bool? tunnelRunning}) => SshTargetInfo(
+    id: id,
+    name: name,
+    host: host,
+    user: user,
+    sshPort: sshPort,
+    localPort: localPort,
+    remotePort: remotePort,
+    tunnelRunning: tunnelRunning ?? this.tunnelRunning,
+    createdAt: createdAt,
+  );
+
+  JsonMap toJson() => {
+    'id': id,
+    'name': name,
+    'host': host,
+    ...withOptional({}, 'user', user),
+    ...withOptional({}, 'sshPort', sshPort),
+    'localPort': localPort,
+    'remotePort': remotePort,
+    'tunnelRunning': tunnelRunning,
+    'createdAt': createdAt,
+  };
+}
+
+/// `ssh.targets.create` 参数。
+class SshTargetCreateParams {
+  const SshTargetCreateParams({
+    required this.name,
+    required this.host,
+    this.user,
+    this.sshPort,
+    this.localPort = 4567,
+    this.remotePort = 4567,
+  });
+
+  factory SshTargetCreateParams.fromJson(JsonMap json) => SshTargetCreateParams(
+    name: jsonString(json, 'name'),
+    host: jsonString(json, 'host'),
+    user: jsonStringOrNull(json, 'user'),
+    sshPort: jsonIntOrNull(json, 'sshPort'),
+    localPort: jsonIntOrNull(json, 'localPort') ?? 4567,
+    remotePort: jsonIntOrNull(json, 'remotePort') ?? 4567,
+  );
+
+  final String name;
+  final String host;
+  final String? user;
+  final int? sshPort;
+  final int localPort;
+  final int remotePort;
+
+  JsonMap toJson() => {
+    'name': name,
+    'host': host,
+    ...withOptional({}, 'user', user),
+    ...withOptional({}, 'sshPort', sshPort),
+    'localPort': localPort,
+    'remotePort': remotePort,
+  };
+}
+
+/// `ssh.targets.delete` / `ssh.targets.test` / `ssh.tunnel.open` / `ssh.tunnel.close` 参数。
+class SshTargetIdParams {
+  const SshTargetIdParams({required this.id});
+
+  factory SshTargetIdParams.fromJson(JsonMap json) =>
+      SshTargetIdParams(id: jsonString(json, 'id'));
+
+  final String id;
+
+  JsonMap toJson() => {'id': id};
+}
+
+/// `ssh.targets.test` 结果。
+class SshTestResult {
+  const SshTestResult({required this.ok, required this.output});
+
+  factory SshTestResult.fromJson(JsonMap json) => SshTestResult(
+    ok: json['ok'] == true,
+    output: jsonStringOrNull(json, 'output') ?? '',
+  );
+
+  final bool ok;
+  final String output;
+
+  JsonMap toJson() => {'ok': ok, 'output': output};
+}
+
+/// `ssh.tunnel.open` / `ssh.tunnel.close` 结果。
+class SshTunnelResult {
+  const SshTunnelResult({
+    required this.running,
+    required this.localPort,
+    required this.remotePort,
+  });
+
+  factory SshTunnelResult.fromJson(JsonMap json) => SshTunnelResult(
+    running: json['running'] == true,
+    localPort: jsonInt(json, 'localPort'),
+    remotePort: jsonInt(json, 'remotePort'),
+  );
+
+  final bool running;
+  final int localPort;
+  final int remotePort;
+
+  JsonMap toJson() => {
+    'running': running,
+    'localPort': localPort,
+    'remotePort': remotePort,
+  };
+}

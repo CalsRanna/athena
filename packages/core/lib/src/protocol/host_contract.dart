@@ -106,6 +106,14 @@ abstract final class HostMethods {
   static const String remoteCreatePairing = 'remote.createPairing';
   static const String remoteCancelPairing = 'remote.cancelPairing';
   static const String remoteConfigure = 'remote.configure';
+
+  // SSH 远程主机与隧道。
+  static const String sshTargetsList = 'ssh.targets.list';
+  static const String sshTargetsCreate = 'ssh.targets.create';
+  static const String sshTargetsDelete = 'ssh.targets.delete';
+  static const String sshTargetsTest = 'ssh.targets.test';
+  static const String sshTunnelOpen = 'ssh.tunnel.open';
+  static const String sshTunnelClose = 'ssh.tunnel.close';
 }
 
 /// 一个可用 Agent 的概要（`agents.list` 结果项）。

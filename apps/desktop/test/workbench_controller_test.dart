@@ -1240,6 +1240,58 @@ void main() {
     );
   });
 
+  test('manages SSH remote targets and tunnels', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    const target = SshTargetInfo(
+      id: 'ssh-1',
+      name: '开发机',
+      host: 'dev.example.com',
+      user: 'cals',
+      sshPort: 2222,
+      localPort: 4600,
+      remotePort: 4567,
+      tunnelRunning: false,
+      createdAt: 1,
+    );
+    connection.handlers[HostMethods.sshTargetsList] = (_) => [target.toJson()];
+    connection.handlers[HostMethods.sshTargetsCreate] = (_) => target.toJson();
+    connection.handlers[HostMethods.sshTargetsDelete] = (_) => null;
+    connection.handlers[HostMethods.sshTargetsTest] = (_) =>
+        const SshTestResult(ok: true, output: 'athena-ok').toJson();
+    connection.handlers[HostMethods.sshTunnelOpen] = (_) =>
+        const SshTunnelResult(
+          running: true,
+          localPort: 4600,
+          remotePort: 4567,
+        ).toJson();
+    connection.handlers[HostMethods.sshTunnelClose] = (_) =>
+        const SshTunnelResult(
+          running: false,
+          localPort: 4600,
+          remotePort: 4567,
+        ).toJson();
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect((await controller.listSshTargets()).single.name, '开发机');
+    final created = await controller.createSshTarget(
+      const SshTargetCreateParams(name: '开发机', host: 'dev.example.com'),
+    );
+    expect(created.id, 'ssh-1');
+    expect((await controller.testSshTarget('ssh-1')).ok, isTrue);
+    expect((await controller.openSshTunnel('ssh-1')).running, isTrue);
+    expect((await controller.closeSshTunnel('ssh-1')).running, isFalse);
+    await controller.deleteSshTarget('ssh-1');
+    expect(
+      connection.requests.where(
+        (request) => request.$1 == HostMethods.sshTargetsDelete,
+      ),
+      hasLength(1),
+    );
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

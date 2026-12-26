@@ -41,5 +41,35 @@ void main() {
     );
     expect(configure.relayUrl, 'http://relay:4570');
     expect(configure.relayToken, 'secret');
+
+    final target = SshTargetInfo.fromJson(
+      const SshTargetInfo(
+        id: 'ssh-1',
+        name: '开发机',
+        host: 'dev.example.com',
+        user: 'cals',
+        sshPort: 2222,
+        localPort: 4600,
+        remotePort: 4567,
+        tunnelRunning: true,
+        createdAt: 1,
+      ).toJson(),
+    );
+    expect(target.tunnelRunning, isTrue);
+    expect(target.sshPort, 2222);
+    expect(
+      SshTestResult.fromJson(
+        const SshTestResult(ok: true, output: 'athena-ok').toJson(),
+      ).ok,
+      isTrue,
+    );
+    final tunnel = SshTunnelResult.fromJson(
+      const SshTunnelResult(
+        running: true,
+        localPort: 4600,
+        remotePort: 4567,
+      ).toJson(),
+    );
+    expect(tunnel.localPort, 4600);
   });
 }

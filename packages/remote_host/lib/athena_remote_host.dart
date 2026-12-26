@@ -5,6 +5,7 @@ library;
 
 export 'src/relay_server.dart';
 export 'src/ssh_deploy.dart';
+export 'src/ssh_targets.dart';
 export 'src/remote_cipher.dart';
 export 'src/remote_host.dart';
 export 'src/web_client_html.dart';
