@@ -19,9 +19,8 @@ class HostException implements Exception {
 ///
 /// 目前只驱动 [FakeAgent]，真实 Agent 协议驱动在 M1 接入。
 class AgentHost {
-  // ignore: prefer_initializing_formals
-  AgentHost({FakeAgent fakeAgent = const FakeAgent(), int Function()? now})
-    : _fakeAgent = fakeAgent,
+  AgentHost({FakeAgent? fakeAgent, int Function()? now})
+    : _fakeAgent = fakeAgent ?? const FakeAgent(),
       _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final FakeAgent _fakeAgent;
