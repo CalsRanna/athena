@@ -3,14 +3,17 @@
 # 依赖只解析一次：pubspec.lock 与 .dart_tool/ 都生成在根目录，成员包通过
 # resolution: workspace 加入，不再各自维护 lockfile。
 #
-# 根包不是可发布产物，name 用占位符 _。新增成员包时，把路径加进 workspace
+# 根包不是可发布产物，仅作为 workspace 的解析入口。新增成员包时，把路径加进 workspace
 # 列表，并在该包的 pubspec 里写 resolution: workspace。
-name: _
+name: athena_workspace
 publish_to: none
 
 environment:
   # 所有成员取约束交集；统一使用本仓库的 SDK 下限。
   sdk: ">=3.13.0 <4.0.0"
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
 
 workspace:
   - apps/desktop
@@ -22,4 +25,5 @@ workspace:
   - packages/daemon
   - packages/ui
   - packages/native
+  - tools/athena_lints
   - tools/fake_agent

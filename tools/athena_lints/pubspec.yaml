@@ -1,0 +1,19 @@
+name: athena_lints
+description: Athena 自定义 lint 规则：UI 样式必须来自设计 token。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+
+dependencies:
+  # 0.3.18 锁定 analyzer 13.3.0，与当前 Flutter 3.47.9 的测试依赖兼容。
+  analysis_server_plugin: 0.3.18
+  analyzer: 13.3.0
+
+dev_dependencies:
+  analyzer_testing: 0.3.2
+  lints: ^6.0.0
+  test: ^1.25.0
+  test_reflective_loader: ^0.6.0

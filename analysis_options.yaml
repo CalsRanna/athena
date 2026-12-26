@@ -1,0 +1,26 @@
+# 仓库级分析选项。
+#
+# 插件（自定义 lint）只能在 pub workspace 根目录声明，因此所有包共用这一份配置，
+# 成员包不再各自保留 analysis_options.yaml。
+include: package:flutter_lints/flutter.yaml
+
+plugins:
+  athena_lints:
+    path: tools/athena_lints
+    diagnostics:
+      athena_no_raw_color: true
+      athena_no_raw_spacing: true
+      athena_no_raw_radius: true
+      athena_no_raw_motion: true
+      athena_no_raw_text_style: true
+
+analyzer:
+  exclude:
+    - '**/build/**'
+    - apps/desktop/windows/**
+    - apps/desktop/macos/**
+    - apps/desktop/linux/**
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true

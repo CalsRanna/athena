@@ -27,8 +27,13 @@ jobs:
       - name: Format check
         run: dart format --output=none --set-exit-if-changed packages apps tools
 
-      - name: Analyze
-        run: flutter analyze
+      # dart analyze 会加载仓库根的 athena_lints 插件（flutter analyze 当前不加载插件）
+      - name: Analyze (includes athena_lints)
+        run: dart analyze
+
+      - name: Test (tools/athena_lints)
+        working-directory: tools/athena_lints
+        run: dart test
 
       - name: Test (packages/core)
         working-directory: packages/core

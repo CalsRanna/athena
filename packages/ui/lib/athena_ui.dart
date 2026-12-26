@@ -4,3 +4,11 @@
 library;
 
 export 'src/athena_placeholder_page.dart';
+export 'src/theme/athena_theme.dart';
+export 'src/theme/athena_tokens.dart';
+export 'src/tokens/athena_colors.dart';
+export 'src/tokens/athena_motion.dart';
+export 'src/tokens/athena_radius.dart';
+export 'src/tokens/athena_sizes.dart';
+export 'src/tokens/athena_spacing.dart';
+export 'src/tokens/athena_typography.dart';

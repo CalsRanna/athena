@@ -58,7 +58,13 @@ cd packages/ui && flutter test
 cd apps/desktop && flutter test
 ```
 
+## 设计与样式约束
+
+所有 UI 样式必须来自 `packages/ui` 的设计 token（颜色、间距、圆角、字阶、动效、尺寸），
+禁止在 UI 代码里写字面量样式——由 `tools/athena_lints` 自定义 lint 在 `dart analyze`
+时强制检查。规则与用法见 [docs/DESIGN.md](docs/DESIGN.md)。
+
 ## 当前状态
 
-M0 骨架阶段：workspace、包结构、占位界面与 CI 已就绪，功能尚未实现。
-路线见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M0 骨架阶段：workspace、包结构、占位界面、设计 token、自定义 lint 与 CI 已就绪，
+功能尚未实现。路线见 [docs/ROADMAP.md](docs/ROADMAP.md)。

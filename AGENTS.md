@@ -16,16 +16,20 @@ Athena 是用 Flutter / Dart 重写的 Kettu（编码 Agent 桌面工作台）�
 
 ```bash
 flutter pub get                                      # 根目录，解析整个 workspace
-flutter analyze                                      # 静态分析
+dart analyze                                         # 静态分析（含 athena_lints 自定义 lint；flutter analyze 不加载插件）
 dart format packages apps tools                      # 格式化
 (cd packages/core && dart test)                      # 纯 Dart 测试
 (cd packages/ui && flutter test)                     # Flutter 测试
+(cd tools/athena_lints && dart test)                 # 自定义 lint 规则测试
 (cd apps/desktop && flutter run -d macos)            # 运行桌面端
 ```
 
 ## 约定
 
 - 新成员加入时同步更新根 `pubspec.yaml` 的 `workspace` 列表。
-- 每个包有自己的 `analysis_options.yaml`（Dart 包用 `lints`，Flutter 包用 `flutter_lints`，均开 strict 模式）。
+- 分析选项统一写在仓库根 `analysis_options.yaml`：分析服务器插件只能在 workspace 根声明，
+  成员包不要再放 `analysis_options.yaml`（会覆盖根配置并让自定义 lint 失效）。
+- UI 代码中的所有样式必须来自 `athena_ui` 的设计 token，禁止颜色、间距、圆角、文样、动效字面量；
+  规则见 `docs/DESIGN.md`，由 `tools/athena_lints` 检查。
 - 文档、注释使用中文；代码标识符使用英文。
 - 路线与功能对齐进度分别维护在 `docs/ROADMAP.md` 与 `docs/parity.md`。

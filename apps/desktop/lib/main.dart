@@ -12,7 +12,8 @@ class AthenaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Athena',
-      theme: ThemeData.dark(useMaterial3: true),
+      theme: AthenaTheme.light(),
+      darkTheme: AthenaTheme.dark(),
       home: const AthenaPlaceholderPage(),
     );
   }
