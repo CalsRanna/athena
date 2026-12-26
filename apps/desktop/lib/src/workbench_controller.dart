@@ -652,6 +652,159 @@ class WorkbenchController extends ChangeNotifier {
     );
   }
 
+  Future<Object?> _extensionRequest(
+    String method,
+    Map<String, Object?> params,
+  ) async {
+    if (!isConnected) throw StateError('未连接 daemon');
+    return _connection.request(method, params);
+  }
+
+  Future<List<PluginInfo>> listPlugins() async {
+    final result = await _extensionRequest(HostMethods.pluginsList, const {});
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        PluginInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<PluginInfo> installPlugin(String path) async {
+    final result = await _extensionRequest(
+      HostMethods.pluginsInstall,
+      PluginInstallParams(path: path).toJson(),
+    );
+    return PluginInfo.fromJson(jsonValueMap(result, r'$.pluginsInstall'));
+  }
+
+  Future<PluginInfo> setPluginEnabled(String id, bool enabled) async {
+    final result = await _extensionRequest(
+      HostMethods.pluginsSetEnabled,
+      PluginSetEnabledParams(id: id, enabled: enabled).toJson(),
+    );
+    return PluginInfo.fromJson(jsonValueMap(result, r'$.pluginsSetEnabled'));
+  }
+
+  Future<void> uninstallPlugin(String id) async {
+    await _extensionRequest(
+      HostMethods.pluginsUninstall,
+      ExtensionIdParams(id: id).toJson(),
+    );
+  }
+
+  Future<List<SkillInfo>> listSkills() async {
+    final result = await _extensionRequest(HostMethods.skillsList, const {});
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        SkillInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<SkillInfo> createSkill(SkillCreateParams params) async {
+    final result = await _extensionRequest(
+      HostMethods.skillsCreate,
+      params.toJson(),
+    );
+    return SkillInfo.fromJson(jsonValueMap(result, r'$.skillsCreate'));
+  }
+
+  Future<SkillInfo> updateSkill(SkillUpdateParams params) async {
+    final result = await _extensionRequest(
+      HostMethods.skillsUpdate,
+      params.toJson(),
+    );
+    return SkillInfo.fromJson(jsonValueMap(result, r'$.skillsUpdate'));
+  }
+
+  Future<void> deleteSkill(String id) async {
+    await _extensionRequest(
+      HostMethods.skillsDelete,
+      ExtensionIdParams(id: id).toJson(),
+    );
+  }
+
+  Future<List<McpServerInfo>> listMcpServers() async {
+    final result = await _extensionRequest(HostMethods.mcpList, const {});
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        McpServerInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<McpServerInfo> createMcpServer(McpServerCreateParams params) async {
+    final result = await _extensionRequest(
+      HostMethods.mcpCreate,
+      params.toJson(),
+    );
+    return McpServerInfo.fromJson(jsonValueMap(result, r'$.mcpCreate'));
+  }
+
+  Future<McpServerInfo> updateMcpServer(McpServerUpdateParams params) async {
+    final result = await _extensionRequest(
+      HostMethods.mcpUpdate,
+      params.toJson(),
+    );
+    return McpServerInfo.fromJson(jsonValueMap(result, r'$.mcpUpdate'));
+  }
+
+  Future<void> deleteMcpServer(String id) async {
+    await _extensionRequest(
+      HostMethods.mcpDelete,
+      ExtensionIdParams(id: id).toJson(),
+    );
+  }
+
+  Future<List<BotInfo>> listBots() async {
+    final result = await _extensionRequest(HostMethods.botsList, const {});
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        BotInfo.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<BotInfo> createBot(BotCreateParams params) async {
+    final result = await _extensionRequest(
+      HostMethods.botsCreate,
+      params.toJson(),
+    );
+    return BotInfo.fromJson(jsonValueMap(result, r'$.botsCreate'));
+  }
+
+  Future<BotInfo> updateBot(BotUpdateParams params) async {
+    final result = await _extensionRequest(
+      HostMethods.botsUpdate,
+      params.toJson(),
+    );
+    return BotInfo.fromJson(jsonValueMap(result, r'$.botsUpdate'));
+  }
+
+  Future<void> deleteBot(String id) async {
+    await _extensionRequest(
+      HostMethods.botsDelete,
+      ExtensionIdParams(id: id).toJson(),
+    );
+  }
+
+  Future<List<MarketplaceItem>> listMarketplace() async {
+    final result = await _extensionRequest(
+      HostMethods.marketplaceList,
+      const {},
+    );
+    return [
+      for (final item in jsonValueList(result, r'$'))
+        MarketplaceItem.fromJson(jsonValueMap(item, r'$[]')),
+    ];
+  }
+
+  Future<MarketplaceInstallResult> installMarketplaceItem(String id) async {
+    final result = await _extensionRequest(
+      HostMethods.marketplaceInstall,
+      MarketplaceInstallParams(id: id).toJson(),
+    );
+    return MarketplaceInstallResult.fromJson(
+      jsonValueMap(result, r'$.marketplaceInstall'),
+    );
+  }
+
   /// 关闭一个窗格（至少保留一个）。
   void closePane(String key) {
     if (panes.length <= 1) return;

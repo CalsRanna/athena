@@ -1014,6 +1014,131 @@ void main() {
     );
   });
 
+  test('manages plugins, skills, mcp, bots and marketplace', () async {
+    connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
+    const plugin = PluginInfo(
+      manifest: PluginManifest(
+        id: 'chinese-helper',
+        name: '中文助手',
+        version: '1.0.0',
+        instructions: '用中文',
+      ),
+      enabled: true,
+      source: 'catalog',
+      installedAt: 1,
+    );
+    const skill = SkillInfo(
+      id: 's-1',
+      name: 'Skill',
+      description: '',
+      instructions: 'rule',
+      enabled: true,
+      builtin: false,
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    const server = McpServerInfo(
+      id: 'm-1',
+      name: 'fs',
+      command: 'npx',
+      args: ['a'],
+      env: {},
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    const bot = BotInfo(
+      id: 'b-1',
+      name: '审阅者',
+      role: '审查',
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    const marketItem = MarketplaceItem(
+      id: 'chinese-helper',
+      kind: MarketplaceItemKind.plugin,
+      name: '中文助手',
+      description: '',
+      version: '1.0.0',
+    );
+    connection.handlers[HostMethods.pluginsList] = (_) => [plugin.toJson()];
+    connection.handlers[HostMethods.pluginsInstall] = (_) => plugin.toJson();
+    connection.handlers[HostMethods.pluginsSetEnabled] = (_) =>
+        plugin.copyWith(enabled: false).toJson();
+    connection.handlers[HostMethods.pluginsUninstall] = (_) => null;
+    connection.handlers[HostMethods.skillsList] = (_) => [skill.toJson()];
+    connection.handlers[HostMethods.skillsCreate] = (_) => skill.toJson();
+    connection.handlers[HostMethods.skillsUpdate] = (_) => skill.toJson();
+    connection.handlers[HostMethods.skillsDelete] = (_) => null;
+    connection.handlers[HostMethods.mcpList] = (_) => [server.toJson()];
+    connection.handlers[HostMethods.mcpCreate] = (_) => server.toJson();
+    connection.handlers[HostMethods.mcpUpdate] = (_) => server.toJson();
+    connection.handlers[HostMethods.mcpDelete] = (_) => null;
+    connection.handlers[HostMethods.botsList] = (_) => [bot.toJson()];
+    connection.handlers[HostMethods.botsCreate] = (_) => bot.toJson();
+    connection.handlers[HostMethods.botsUpdate] = (_) => bot.toJson();
+    connection.handlers[HostMethods.botsDelete] = (_) => null;
+    connection.handlers[HostMethods.marketplaceList] = (_) => [
+      marketItem.toJson(),
+    ];
+    connection.handlers[HostMethods.marketplaceInstall] = (_) =>
+        const MarketplaceInstallResult(
+          id: 'chinese-helper',
+          kind: MarketplaceItemKind.plugin,
+          name: '中文助手',
+        ).toJson();
+
+    final controller = createController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    expect((await controller.listPlugins()).single.id, 'chinese-helper');
+    expect((await controller.installPlugin('/tmp/p')).name, '中文助手');
+    expect(
+      (await controller.setPluginEnabled('chinese-helper', false)).enabled,
+      isFalse,
+    );
+    await controller.uninstallPlugin('chinese-helper');
+    expect((await controller.listSkills()).single.name, 'Skill');
+    expect(
+      (await controller.createSkill(
+        const SkillCreateParams(name: 'Skill', instructions: 'rule'),
+      )).id,
+      's-1',
+    );
+    expect(
+      (await controller.updateSkill(
+        const SkillUpdateParams(id: 's-1', enabled: false),
+      )).id,
+      's-1',
+    );
+    await controller.deleteSkill('s-1');
+    expect((await controller.listMcpServers()).single.name, 'fs');
+    expect(
+      (await controller.createMcpServer(
+        const McpServerCreateParams(name: 'fs', command: 'npx'),
+      )).id,
+      'm-1',
+    );
+    await controller.updateMcpServer(
+      const McpServerUpdateParams(id: 'm-1', enabled: false),
+    );
+    await controller.deleteMcpServer('m-1');
+    expect((await controller.listBots()).single.name, '审阅者');
+    expect(
+      (await controller.createBot(const BotCreateParams(name: '审阅者'))).id,
+      'b-1',
+    );
+    await controller.updateBot(const BotUpdateParams(id: 'b-1', role: '新'));
+    await controller.deleteBot('b-1');
+    expect((await controller.listMarketplace()).single.id, 'chinese-helper');
+    expect(
+      (await controller.installMarketplaceItem('chinese-helper')).name,
+      '中文助手',
+    );
+  });
+
   test('caps panes at nine', () async {
     connection.handlers[HostMethods.sessionsList] = (_) => <Object?>[];
     final controller = createController();

@@ -27,7 +27,8 @@ enum _PanelTab {
   routines('任务', '定时任务'),
   workflows('流程', '工作流'),
   usage('用量', '用量与费用'),
-  artifacts('制品', 'Artifacts');
+  artifacts('制品', 'Artifacts'),
+  extensions('扩展', '扩展');
 
   const _PanelTab(this.label, this.title);
 
@@ -1639,6 +1640,10 @@ class _RightPanel extends StatelessWidget {
               ),
               _PanelTab.artifacts => _ArtifactsPanel(
                 key: const ValueKey('artifacts'),
+                controller: controller,
+              ),
+              _PanelTab.extensions => _ExtensionsPanel(
+                key: const ValueKey('extensions'),
                 controller: controller,
               ),
             },
@@ -3835,6 +3840,808 @@ class _ArtifactsPanelState extends State<_ArtifactsPanel> {
         style: AthenaTextStyles.codeSmall.copyWith(color: colors.textPrimary),
       ),
     );
+  }
+}
+
+enum _ExtensionTab {
+  plugins('插件'),
+  skills('Skills'),
+  mcp('MCP'),
+  marketplace('市场'),
+  bots('Bots');
+
+  const _ExtensionTab(this.label);
+
+  final String label;
+}
+
+class _ExtensionCard extends StatelessWidget {
+  const _ExtensionCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AthenaSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.bgSurface,
+        borderRadius: BorderRadius.circular(AthenaRadius.lg),
+        border: Border.all(
+          color: colors.borderDefault,
+          width: AthenaSize.borderWidth,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _ExtensionsPanel extends StatefulWidget {
+  const _ExtensionsPanel({super.key, required this.controller});
+
+  final WorkbenchController controller;
+
+  @override
+  State<_ExtensionsPanel> createState() => _ExtensionsPanelState();
+}
+
+class _ExtensionsPanelState extends State<_ExtensionsPanel> {
+  final TextEditingController _pluginPath = TextEditingController();
+  final TextEditingController _skillName = TextEditingController();
+  final TextEditingController _skillInstructions = TextEditingController();
+  final TextEditingController _mcpName = TextEditingController();
+  final TextEditingController _mcpCommand = TextEditingController();
+  final TextEditingController _mcpArgs = TextEditingController();
+  final TextEditingController _botName = TextEditingController();
+  final TextEditingController _botRole = TextEditingController();
+  List<PluginInfo> _plugins = const [];
+  List<SkillInfo> _skills = const [];
+  List<McpServerInfo> _mcpServers = const [];
+  List<BotInfo> _bots = const [];
+  List<MarketplaceItem> _marketplace = const [];
+  _ExtensionTab _tab = _ExtensionTab.plugins;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  String? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _pluginPath.dispose();
+    _skillName.dispose();
+    _skillInstructions.dispose();
+    _mcpName.dispose();
+    _mcpCommand.dispose();
+    _mcpArgs.dispose();
+    _botName.dispose();
+    _botRole.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final plugins = await widget.controller.listPlugins();
+      final skills = await widget.controller.listSkills();
+      final mcpServers = await widget.controller.listMcpServers();
+      final bots = await widget.controller.listBots();
+      final marketplace = await widget.controller.listMarketplace();
+      if (!mounted) return;
+      setState(() {
+        _plugins = plugins;
+        _skills = skills;
+        _mcpServers = mcpServers;
+        _bots = bots;
+        _marketplace = marketplace;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _guard(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      await _refresh();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = formatPortErrorMessage(error);
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _installPlugin() async {
+    final path = _pluginPath.text.trim();
+    if (path.isEmpty) {
+      setState(() => _error = '请填写插件目录路径');
+      return;
+    }
+    await _guard(() async {
+      final plugin = await widget.controller.installPlugin(path);
+      if (!mounted) return;
+      _pluginPath.clear();
+      _status = '已安装插件：${plugin.name}';
+    });
+  }
+
+  Future<void> _createSkill() async {
+    final name = _skillName.text.trim();
+    final instructions = _skillInstructions.text.trim();
+    if (name.isEmpty || instructions.isEmpty) {
+      setState(() => _error = '请填写 Skill 名称和说明');
+      return;
+    }
+    await _guard(() async {
+      final skill = await widget.controller.createSkill(
+        SkillCreateParams(name: name, instructions: instructions),
+      );
+      if (!mounted) return;
+      _skillName.clear();
+      _skillInstructions.clear();
+      _status = '已创建 Skill：${skill.name}';
+    });
+  }
+
+  Future<void> _createMcp() async {
+    final name = _mcpName.text.trim();
+    final command = _mcpCommand.text.trim();
+    if (name.isEmpty || command.isEmpty) {
+      setState(() => _error = '请填写 MCP 名称和命令');
+      return;
+    }
+    final args = _mcpArgs.text.trim().isEmpty
+        ? const <String>[]
+        : _mcpArgs.text.trim().split(RegExp(r'\s+')).toList();
+    await _guard(() async {
+      final server = await widget.controller.createMcpServer(
+        McpServerCreateParams(name: name, command: command, args: args),
+      );
+      if (!mounted) return;
+      _mcpName.clear();
+      _mcpCommand.clear();
+      _mcpArgs.clear();
+      _status = '已添加 MCP 服务器：${server.name}';
+    });
+  }
+
+  Future<void> _createBot() async {
+    final name = _botName.text.trim();
+    final role = _botRole.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = '请填写 Bot 名称');
+      return;
+    }
+    await _guard(() async {
+      final bot = await widget.controller.createBot(
+        BotCreateParams(name: name, role: role),
+      );
+      if (!mounted) return;
+      _botName.clear();
+      _botRole.clear();
+      _status = '已创建 Bot：${bot.name}';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_error != null) _PanelError(text: _error!),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AthenaSpacing.md,
+            AthenaSpacing.xs,
+            AthenaSpacing.md,
+            AthenaSpacing.xs,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: AthenaSpacing.xs,
+                  runSpacing: AthenaSpacing.xs,
+                  children: [
+                    for (final tab in _ExtensionTab.values)
+                      _ActionButton(
+                        key: ValueKey('ext-tab-${tab.name}'),
+                        label: tab.label,
+                        primary: tab == _tab,
+                        onTap: () => setState(() {
+                          _tab = tab;
+                          _status = null;
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AthenaSpacing.xs),
+              _ActionButton(
+                key: const ValueKey('ext-refresh'),
+                label: '刷新',
+                onTap: () => unawaited(_refresh()),
+              ),
+            ],
+          ),
+        ),
+        if (_status != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AthenaSpacing.md),
+            child: Text(
+              _status!,
+              style: AthenaTextStyles.caption.copyWith(color: colors.success),
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            key: ValueKey('ext-scroll-${_tab.name}'),
+            padding: const EdgeInsets.all(AthenaSpacing.md),
+            children: _tabChildren(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _tabChildren(BuildContext context) {
+    final colors = context.colors;
+    final caption = AthenaTextStyles.caption.copyWith(
+      color: colors.textSecondary,
+    );
+    switch (_tab) {
+      case _ExtensionTab.plugins:
+        return [
+          if (_loading && _plugins.isEmpty)
+            const _PanelHint(text: '正在读取…')
+          else if (_plugins.isEmpty)
+            const _PanelHint(text: '还没有安装插件'),
+          for (final plugin in _plugins)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+              child: _ExtensionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            plugin.name,
+                            style: AthenaTextStyles.bodyStrong.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          plugin.enabled ? '已启用' : '已停用',
+                          style: AthenaTextStyles.caption.copyWith(
+                            color: plugin.enabled
+                                ? colors.success
+                                : colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AthenaSpacing.xs),
+                    Text(
+                      '${plugin.id} · v${plugin.manifest.version} · '
+                      '${plugin.source}',
+                      style: caption,
+                    ),
+                    if (plugin.manifest.description != null)
+                      Text(plugin.manifest.description!, style: caption),
+                    if (plugin.manifest.instructions.isNotEmpty)
+                      Text(
+                        '注入说明：${plugin.manifest.instructions}',
+                        style: caption,
+                      ),
+                    if (plugin.manifest.env.isNotEmpty)
+                      Text(
+                        '注入环境变量：${plugin.manifest.env.keys.join(', ')}',
+                        style: caption,
+                      ),
+                    const SizedBox(height: AthenaSpacing.sm),
+                    Wrap(
+                      spacing: AthenaSpacing.xs,
+                      runSpacing: AthenaSpacing.xs,
+                      children: [
+                        _ActionButton(
+                          key: ValueKey('ext-plugin-toggle-${plugin.id}'),
+                          label: plugin.enabled ? '停用' : '启用',
+                          primary: !plugin.enabled,
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.setPluginEnabled(
+                                      plugin.id,
+                                      !plugin.enabled,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        _ActionButton(
+                          key: ValueKey('ext-plugin-uninstall-${plugin.id}'),
+                          label: '卸载',
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.uninstallPlugin(
+                                      plugin.id,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: AthenaSpacing.md),
+          Text(
+            '从本地文件夹安装',
+            style: AthenaTextStyles.bodyStrong.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-plugin-path'),
+            controller: _pluginPath,
+            hint: '插件目录路径（包含 plugin.json）',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _ActionButton(
+              key: const ValueKey('ext-plugin-install'),
+              label: '安装插件',
+              primary: true,
+              onTap: () => unawaited(_installPlugin()),
+            ),
+          ),
+        ];
+      case _ExtensionTab.skills:
+        return [
+          for (final skill in _skills)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+              child: _ExtensionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            skill.builtin ? '${skill.name}（内置）' : skill.name,
+                            style: AthenaTextStyles.bodyStrong.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          skill.enabled ? '已启用' : '已停用',
+                          style: AthenaTextStyles.caption.copyWith(
+                            color: skill.enabled
+                                ? colors.success
+                                : colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (skill.description.isNotEmpty)
+                      Text(skill.description, style: caption),
+                    Text(
+                      skill.instructions,
+                      style: caption,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: AthenaSpacing.sm),
+                    Wrap(
+                      spacing: AthenaSpacing.xs,
+                      runSpacing: AthenaSpacing.xs,
+                      children: [
+                        _ActionButton(
+                          key: ValueKey('ext-skill-toggle-${skill.id}'),
+                          label: skill.enabled ? '停用' : '启用',
+                          primary: !skill.enabled,
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.updateSkill(
+                                      SkillUpdateParams(
+                                        id: skill.id,
+                                        enabled: !skill.enabled,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        if (!skill.builtin)
+                          _ActionButton(
+                            key: ValueKey('ext-skill-delete-${skill.id}'),
+                            label: '删除',
+                            onTap: _busy
+                                ? () {}
+                                : () => unawaited(
+                                    _guard(
+                                      () => widget.controller.deleteSkill(
+                                        skill.id,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: AthenaSpacing.md),
+          Text(
+            '新建 Skill（启用后注入所有 Agent 回合）',
+            style: AthenaTextStyles.bodyStrong.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-skill-name'),
+            controller: _skillName,
+            hint: 'Skill 名称',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-skill-instructions'),
+            controller: _skillInstructions,
+            hint: '给 Agent 的说明',
+            minLines: 2,
+            maxLines: 4,
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _ActionButton(
+              key: const ValueKey('ext-skill-create'),
+              label: '创建 Skill',
+              primary: true,
+              onTap: () => unawaited(_createSkill()),
+            ),
+          ),
+        ];
+      case _ExtensionTab.mcp:
+        return [
+          if (_mcpServers.isEmpty) const _PanelHint(text: '还没有 MCP 服务器'),
+          for (final server in _mcpServers)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+              child: _ExtensionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            server.name,
+                            style: AthenaTextStyles.bodyStrong.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          server.enabled ? '已启用' : '已停用',
+                          style: AthenaTextStyles.caption.copyWith(
+                            color: server.enabled
+                                ? colors.success
+                                : colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      '${server.command}${server.args.isEmpty ? '' : ' ${server.args.join(' ')}'}',
+                      style: caption,
+                    ),
+                    if (server.env.isNotEmpty)
+                      Text(
+                        '环境变量：${server.env.keys.join(', ')}',
+                        style: caption,
+                      ),
+                    const SizedBox(height: AthenaSpacing.sm),
+                    Wrap(
+                      spacing: AthenaSpacing.xs,
+                      runSpacing: AthenaSpacing.xs,
+                      children: [
+                        _ActionButton(
+                          key: ValueKey('ext-mcp-toggle-${server.id}'),
+                          label: server.enabled ? '停用' : '启用',
+                          primary: !server.enabled,
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.updateMcpServer(
+                                      McpServerUpdateParams(
+                                        id: server.id,
+                                        enabled: !server.enabled,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        _ActionButton(
+                          key: ValueKey('ext-mcp-delete-${server.id}'),
+                          label: '删除',
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.deleteMcpServer(
+                                      server.id,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: AthenaSpacing.md),
+          Text(
+            '添加 MCP 服务器',
+            style: AthenaTextStyles.bodyStrong.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-mcp-name'),
+            controller: _mcpName,
+            hint: '名称',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-mcp-command'),
+            controller: _mcpCommand,
+            hint: '命令（如 npx）',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-mcp-args'),
+            controller: _mcpArgs,
+            hint: '参数（空格分隔）',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _ActionButton(
+              key: const ValueKey('ext-mcp-create'),
+              label: '添加服务器',
+              primary: true,
+              onTap: () => unawaited(_createMcp()),
+            ),
+          ),
+        ];
+      case _ExtensionTab.marketplace:
+        return [
+          Padding(
+            padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+            child: Text(
+              '内置离线目录：插件启用后对所有 Agent 生效，Skills 安装后默认启用。',
+              style: caption,
+            ),
+          ),
+          for (final item in _marketplace)
+            Builder(
+              builder: (context) {
+                final installed = item.kind == MarketplaceItemKind.plugin
+                    ? _plugins.any((plugin) => plugin.id == item.id)
+                    : _skills.any((skill) => skill.id == 'skill-${item.id}');
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+                  child: _ExtensionCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.name,
+                                style: AthenaTextStyles.bodyStrong.copyWith(
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${item.kind == MarketplaceItemKind.plugin ? '插件' : 'Skill'} · '
+                              'v${item.version}',
+                              style: AthenaTextStyles.caption.copyWith(
+                                color: colors.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AthenaSpacing.xs),
+                        Text(item.description, style: caption),
+                        if (item.env.isNotEmpty)
+                          Text(
+                            '环境变量：${item.env.keys.join(', ')}',
+                            style: caption,
+                          ),
+                        const SizedBox(height: AthenaSpacing.sm),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: _ActionButton(
+                            key: ValueKey('ext-market-install-${item.id}'),
+                            label: installed ? '已安装' : '安装',
+                            primary: !installed,
+                            onTap: _busy || installed
+                                ? () {}
+                                : () => unawaited(
+                                    _guard(() async {
+                                      final result = await widget.controller
+                                          .installMarketplaceItem(item.id);
+                                      _status = '已安装：${result.name}';
+                                    }),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ];
+      case _ExtensionTab.bots:
+        return [
+          if (_bots.isEmpty) const _PanelHint(text: '还没有 Bot'),
+          for (final bot in _bots)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AthenaSpacing.sm),
+              child: _ExtensionCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            bot.name,
+                            style: AthenaTextStyles.bodyStrong.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          bot.enabled ? '已启用' : '已停用',
+                          style: AthenaTextStyles.caption.copyWith(
+                            color: bot.enabled
+                                ? colors.success
+                                : colors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (bot.role.isNotEmpty) Text(bot.role, style: caption),
+                    const SizedBox(height: AthenaSpacing.sm),
+                    Wrap(
+                      spacing: AthenaSpacing.xs,
+                      runSpacing: AthenaSpacing.xs,
+                      children: [
+                        _ActionButton(
+                          key: ValueKey('ext-bot-toggle-${bot.id}'),
+                          label: bot.enabled ? '停用' : '启用',
+                          primary: !bot.enabled,
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.updateBot(
+                                      BotUpdateParams(
+                                        id: bot.id,
+                                        enabled: !bot.enabled,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        _ActionButton(
+                          key: ValueKey('ext-bot-delete-${bot.id}'),
+                          label: '删除',
+                          onTap: _busy
+                              ? () {}
+                              : () => unawaited(
+                                  _guard(
+                                    () => widget.controller.deleteBot(bot.id),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: AthenaSpacing.md),
+          Text(
+            '新建 Bot',
+            style: AthenaTextStyles.bodyStrong.copyWith(
+              color: colors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-bot-name'),
+            controller: _botName,
+            hint: 'Bot 名称',
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          _panelTextField(
+            context,
+            key: const ValueKey('ext-bot-role'),
+            controller: _botRole,
+            hint: '职责 / 角色说明',
+            minLines: 2,
+            maxLines: 4,
+          ),
+          const SizedBox(height: AthenaSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: _ActionButton(
+              key: const ValueKey('ext-bot-create'),
+              label: '创建 Bot',
+              primary: true,
+              onTap: () => unawaited(_createBot()),
+            ),
+          ),
+        ];
+    }
   }
 }
 
