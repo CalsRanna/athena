@@ -181,6 +181,7 @@ function esc(text) {
 }
 var params = new URLSearchParams(location.search);
 var pairId = params.get('pair') || '';
+var relayChannel = params.get('channel') || '';
 var hashMatch = location.hash.match(/key=([0-9a-fA-F]+)/);
 var secretHex = hashMatch ? hashMatch[1] : '';
 var statusEl = document.getElementById('status');
@@ -220,7 +221,13 @@ function connect() {
     return;
   }
   var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-  ws = new WebSocket(proto + location.host + '/remote?pair=' + encodeURIComponent(pairId));
+  var wsUrl;
+  if (relayChannel) {
+    wsUrl = proto + location.host + '/relay?channel=' + encodeURIComponent(relayChannel) + '&role=client';
+  } else {
+    wsUrl = proto + location.host + '/remote?pair=' + encodeURIComponent(pairId);
+  }
+  ws = new WebSocket(wsUrl);
   ws.onopen = function() {
     clientNonce = randomHex(16);
     ws.send(JSON.stringify({type: 'hello', pairingId: pairId, clientNonce: clientNonce}));

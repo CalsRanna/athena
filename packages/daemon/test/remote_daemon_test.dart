@@ -274,4 +274,59 @@ void main() {
       isNull,
     );
   });
+
+  test('pairs through a self-hosted relay', () async {
+    final temp = await Directory.systemTemp.createTemp('athena-relay-');
+    addTearDown(() => temp.delete(recursive: true));
+    final relay = RelayServer(
+      host: '127.0.0.1',
+      port: 0,
+      token: 'relay-secret',
+    );
+    await relay.start();
+    addTearDown(relay.close);
+    final daemon = await DaemonServer.start(
+      token: 'relay-token',
+      remoteBindAddress: '127.0.0.1',
+      remotePort: 0,
+      relayUrl: 'http://127.0.0.1:${relay.boundPort}',
+      relayToken: 'relay-secret',
+      routineStorePath: '${temp.path}/routines.json',
+      workflowStorePath: '${temp.path}/workflows.json',
+      artifactStorePath: '${temp.path}/artifacts.json',
+      artifactExportDir: '${temp.path}/exports',
+      artifactPublishedDir: '${temp.path}/published',
+      extensionsDir: '${temp.path}/extensions',
+    );
+    addTearDown(daemon.close);
+    final localSocket = await WebSocket.connect(
+      daemon.wsUri.toString(),
+      headers: {'Authorization': 'Bearer ${daemon.token}'},
+    );
+    addTearDown(localSocket.close);
+    final local = _LocalClient(localSocket);
+    final offerRaw = await local.request(
+      HostMethods.remoteCreatePairing,
+      const {},
+    );
+    final offer = RemotePairingOffer.fromJson(
+      jsonValueMap(offerRaw, r'$.offer'),
+    );
+    final uri = Uri.parse(offer.url);
+    expect(uri.port, relay.boundPort);
+    expect(uri.path, '/client');
+    final channel = uri.queryParameters['channel']!;
+    final secret = uri.fragment.split('key=').last;
+
+    final remoteSocket = await WebSocket.connect(
+      'ws://127.0.0.1:${relay.boundPort}/relay'
+      '?channel=$channel&role=client',
+    );
+    addTearDown(remoteSocket.close);
+    final remote = _RemoteClient(remoteSocket);
+    await remote.handshake(offer.id, secret);
+    final list = await remote.request('sessions.list', const {});
+    expect(list['type'], 'response');
+    expect(list['result'], isA<List<Object?>>());
+  });
 }

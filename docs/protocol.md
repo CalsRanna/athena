@@ -163,7 +163,21 @@ JSON 字段为 camelCase，联合类型用 `type` / `kind` / `op` 区分；解�
   每个权限选项按钮，点击后调用 `permissions.respond`；同时列出全部会话状态。
 - 桌面「远程」面板：显示服务状态、地址、已配对连接数，生成/取消二维码，用 `qr` 包渲染
   QR（`CustomPaint` 使用设计 token 绘制）。
-- 尚未实现：SSH 部署、自建 relay、原生移动端 App（当前手机端为响应式 Web 页面）。
+- 自建 relay：`packages/remote_host/lib/src/relay_server.dart` 与 `bin/athena_relay.dart`
+  提供 `RelayServer`（`GET /client` 提供同一 Web 客户端，`/relay` WebSocket 转发）：
+  主机以 `?channel=<id>&role=host&token=<token>` 注册（token 校验失败返回 403），
+  客户端以 `?channel=<id>&role=client` 接入；relay 只转发已加密帧，无法读取密钥。
+  `RemoteHost` 传入 `relay`（`RemoteRelayConfig.fromUrl(baseUrl, token: ...)`）后，
+  `remote.createPairing` 不暴露本机端口，而是为本次配对创建独立 channel，主机连出 relay，
+  二维码 URL 指向 `<relay>/client?channel=<id>&pair=<pairingId>#key=<secret>`；
+  Web 客户端检测到 `channel` 参数时连接 `/relay?channel=...&role=client`，否则直连 `/remote`。
+  daemon CLI 增加 `--relay <http://relay-host:4570>` 与 `--relay-token <token>`；
+  `athena_relay serve --host --port --token` 可独立启动中继服务器。
+- SSH 隧道：`packages/remote_host/lib/src/ssh_deploy.dart` 提供 `SshTarget`、
+  `buildSshTunnelArgs` 与 `startSshTunnel`，生成 `ssh -N -L <local>:127.0.0.1:<remote>`
+  本地端口转发参数/进程，用于访问远端 `athena_daemon serve --host 127.0.0.1` 的 daemon。
+  桌面端的远程主机管理与一键部署尚未实现。
+- 尚未实现：原生移动端 App（当前手机端为响应式 Web 页面）、桌面端远程主机配置界面。
 
 ### 内置工具与 MCP 服务器
 

@@ -33,6 +33,8 @@ class DaemonServer {
     required this._extensions,
     required this._remoteBindAddress,
     required this._remotePort,
+    required this._relayUrl,
+    required this._relayToken,
   });
 
   static Future<DaemonServer> start({
@@ -52,6 +54,8 @@ class DaemonServer {
     String? extensionsDir,
     String remoteBindAddress = '0.0.0.0',
     int remotePort = 0,
+    String? relayUrl,
+    String? relayToken,
   }) async {
     final http = await HttpServer.bind(host, port);
     final registry =
@@ -93,6 +97,8 @@ class DaemonServer {
       extensions: registry,
       remoteBindAddress: remoteBindAddress,
       remotePort: remotePort,
+      relayUrl: relayUrl,
+      relayToken: relayToken,
     );
     server._eventsSubscription = server._agentHost.events.listen(
       server._broadcast,
@@ -119,6 +125,8 @@ class DaemonServer {
   final ExtensionRegistry _extensions;
   final String _remoteBindAddress;
   final int _remotePort;
+  final String? _relayUrl;
+  final String? _relayToken;
   RemoteHost? _remote;
   final BrowserSession _browser = BrowserSession();
   final DeviceTools _deviceTools = DeviceTools();
@@ -278,10 +286,14 @@ class DaemonServer {
       if (!existing.running) await existing.start();
       return existing;
     }
+    final relayUrl = _relayUrl;
     final host = RemoteHost(
       rpc: _remoteDispatch,
       bindAddress: _remoteBindAddress,
       port: _remotePort,
+      relay: relayUrl == null || relayUrl.isEmpty
+          ? null
+          : RemoteRelayConfig.fromUrl(relayUrl, token: _relayToken ?? ''),
     );
     await host.start();
     _remote = host;

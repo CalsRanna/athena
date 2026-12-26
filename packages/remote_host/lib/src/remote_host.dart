@@ -14,6 +14,37 @@ typedef RemoteRpcHandler = Future<Object?> Function(
   JsonMap params,
 );
 
+/// 自建 relay 配置：配对流量经 relay 服务器在主机与手机之间转发。
+class RemoteRelayConfig {
+  const RemoteRelayConfig({
+    required this.clientBaseUrl,
+    required this.wsUrl,
+    this.token = '',
+  });
+
+  /// 由 relay 基础地址（`http://host:port`）构造配置。
+  factory RemoteRelayConfig.fromUrl(String baseUrl, {String token = ''}) {
+    final trimmed = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    final uri = Uri.parse(trimmed);
+    final wsScheme = uri.scheme == 'https' ? 'wss' : 'ws';
+    final basePath = uri.path.isEmpty ? '' : uri.path;
+    return RemoteRelayConfig(
+      clientBaseUrl: uri.replace(path: '$basePath/client').toString(),
+      wsUrl: uri.replace(scheme: wsScheme, path: '$basePath/relay').toString(),
+      token: token,
+    );
+  }
+
+  /// Web 客户端页面地址（例如 `http://relay:4570/client`）。
+  final String clientBaseUrl;
+
+  /// 主机接入的 WebSocket 地址（例如 `ws://relay:4570/relay`）。
+  final String wsUrl;
+  final String token;
+}
+
 /// 一次配对的数据（[secret] 编入二维码 URL 的片段中）。
 class RemotePairingData {
   const RemotePairingData({
@@ -37,9 +68,10 @@ class RemotePairingData {
 class _PendingPairing {
   _PendingPairing(this.data);
 
-  final RemotePairingData data;
+  RemotePairingData data;
   RemoteCipher? cipher;
   String? serverNonce;
+  WebSocket? relaySocket;
 }
 
 class _RemoteClient {
@@ -61,12 +93,16 @@ class RemoteHost {
     this.port = 0,
     int Function()? now,
     this.pairingTtl = const Duration(minutes: 5),
+    this.relay,
   }) : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final RemoteRpcHandler rpc;
   final String bindAddress;
   final int port;
   final Duration pairingTtl;
+
+  /// 配置后配对与远程连接经自建 relay 转发，不再直接暴露本机端口。
+  final RemoteRelayConfig? relay;
   final int Function() _now;
   final Map<String, _PendingPairing> _pairings = {};
   final Set<_RemoteClient> _clients = {};
@@ -75,12 +111,13 @@ class RemoteHost {
   StreamSubscription<HttpRequest>? _httpSubscription;
   String? _displayHost;
 
-  bool get running => _server != null;
+  bool get running => _server != null || relay != null;
 
   int? get boundPort => _server?.port;
 
-  String? get baseUrl =>
-      _server == null ? null : 'http://$_displayHost:${_server!.port}';
+  String? get baseUrl => _server != null
+      ? 'http://$_displayHost:${_server!.port}'
+      : relay?.clientBaseUrl;
 
   int get pairedConnections =>
       _clients.where((client) => client.authenticated).length;
@@ -123,26 +160,72 @@ class RemoteHost {
   }
 
   Future<RemotePairingData> createPairing() async {
-    if (_server == null) await start();
+    final relayConfig = relay;
+    if (relayConfig == null && _server == null) await start();
     _prune();
     final id = _randomHex(8);
     final secret = _randomHex(32);
     final code = (_random.nextInt(1000000)).toString().padLeft(6, '0');
     final now = _now();
     final expiresAt = now + pairingTtl.inMilliseconds;
-    final url = '$baseUrl/?pair=$id#key=$secret';
-    final data = RemotePairingData(
-      id: id,
-      code: code,
-      secret: secret,
-      url: url,
-      expiresAt: expiresAt,
+    final pending = _PendingPairing(
+      RemotePairingData(
+        id: id,
+        code: code,
+        secret: secret,
+        url: '',
+        expiresAt: expiresAt,
+      ),
     );
-    _pairings[id] = _PendingPairing(data);
-    return data;
+    final String url;
+    if (relayConfig == null) {
+      url = '$baseUrl/?pair=$id#key=$secret';
+      _pairings[id] = _PendingPairing(
+        RemotePairingData(
+          id: id,
+          code: code,
+          secret: secret,
+          url: url,
+          expiresAt: expiresAt,
+        ),
+      );
+    } else {
+      final channel = _randomHex(8);
+      final wsUri = Uri.parse(relayConfig.wsUrl).replace(
+        queryParameters: {
+          'channel': channel,
+          'role': 'host',
+          if (relayConfig.token.isNotEmpty) 'token': relayConfig.token,
+        },
+      );
+      final socket = await WebSocket.connect(wsUri.toString());
+      final data = RemotePairingData(
+        id: id,
+        code: code,
+        secret: secret,
+        url:
+            '${relayConfig.clientBaseUrl}?channel=$channel&pair=$id'
+            '#key=$secret',
+        expiresAt: expiresAt,
+      );
+      pending
+        ..data = data
+        ..relaySocket = socket;
+      url = data.url;
+      _pairings[id] = pending;
+      _handleSocket(socket);
+    }
+    final stored = _pairings[id]!.data;
+    return stored;
   }
 
   void cancelPairing() {
+    for (final pending in _pairings.values) {
+      final socket = pending.relaySocket;
+      if (socket != null) {
+        unawaited(socket.close());
+      }
+    }
     _pairings.clear();
   }
 

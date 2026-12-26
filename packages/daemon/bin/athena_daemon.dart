@@ -24,8 +24,16 @@ Future<void> main(List<String> args) async {
   final host = options['host'] ?? '127.0.0.1';
   final port = int.tryParse(options['port'] ?? '') ?? 4567;
   final token = options['token'];
+  final relayUrl = options['relay'];
+  final relayToken = options['relay-token'];
 
-  final server = await DaemonServer.start(host: host, port: port, token: token);
+  final server = await DaemonServer.start(
+    host: host,
+    port: port,
+    token: token,
+    relayUrl: relayUrl,
+    relayToken: relayToken,
+  );
   final endpoint = DaemonEndpoint(
     host: host,
     port: server.port,
@@ -59,6 +67,7 @@ void _usage() {
 
 usage:
   athena_daemon serve [--host 127.0.0.1] [--port 4567] [--token <token>]
+      [--relay <http://relay-host:4570>] [--relay-token <token>]
   athena_daemon --version
 ''');
 }
