@@ -1574,7 +1574,7 @@ class _Composer extends StatelessWidget {
               minLines: 1,
               maxLines: 5,
               decoration: InputDecoration(
-                hintText: running ? '回合进行中，可先停止…' : '给 Agent 发消息…',
+                hintText: running ? '回合进行中，可插话或停止…' : '给 Agent 发消息…',
                 hintStyle: AthenaTextStyles.body.copyWith(
                   color: colors.textPlaceholder,
                 ),
@@ -1599,17 +1599,16 @@ class _Composer extends StatelessWidget {
                   ),
                 ),
               ),
-              onSubmitted: (_) {
-                if (!running) onSend();
-              },
+              onSubmitted: (_) => onSend(),
             ),
           ),
           const SizedBox(width: AthenaSpacing.sm),
-          _ActionButton(
-            label: running ? '停止' : '发送',
-            primary: !running,
-            onTap: running ? onStop : onSend,
-          ),
+          if (running) ...[
+            _ActionButton(label: '插话', primary: true, onTap: onSend),
+            const SizedBox(width: AthenaSpacing.xs),
+            _ActionButton(label: '停止', onTap: onStop),
+          ] else
+            _ActionButton(label: '发送', primary: true, onTap: onSend),
         ],
       ),
     );
@@ -1676,9 +1675,26 @@ class _UserBubble extends StatelessWidget {
             color: colors.bgSubtle,
             borderRadius: BorderRadius.circular(AthenaRadius.lg),
           ),
-          child: Text(
-            text,
-            style: AthenaTextStyles.body.copyWith(color: colors.textPrimary),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (entry.steered == true) ...[
+                Text(
+                  '插话',
+                  style: AthenaTextStyles.caption.copyWith(
+                    color: colors.textTertiary,
+                  ),
+                ),
+                const SizedBox(height: AthenaSpacing.xs),
+              ],
+              Text(
+                text,
+                style: AthenaTextStyles.body.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+            ],
           ),
         ),
       ),

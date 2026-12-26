@@ -186,6 +186,9 @@ class AgentHost {
   }
 
   /// 向会话发送一条消息，启动新回合。
+  ///
+  /// 回合进行中时作为插话排队：消息立即出现在线程里（标记 `steered`），
+  /// 当前回合结束后自动作为下一回合发送。
   Future<void> prompt(String sessionId, List<UserContent> content) async {
     final session = _requireSession(sessionId);
     if (session.driverSession == null) {
@@ -195,10 +198,22 @@ class AgentHost {
       );
     }
     if (session.turn != null) {
-      throw const HostException(
-        PortErrorCode.busy,
-        'A turn is already running',
+      final now = _now();
+      final entry = UserEntry(
+        id: session.nextEntryId(),
+        content: content,
+        at: now,
+        steered: true,
       );
+      session.entries.add(entry);
+      session.queuedPrompts.add(_QueuedPrompt(entry: entry, content: content));
+      session.updatedAt = now;
+      _emitPatchBatch(session, [
+        EntryAddPatch(entry: entry),
+        SessionUpdatePatch(changes: {'updatedAt': now}),
+      ]);
+      _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
+      return;
     }
     _startTurn(session, content);
   }
@@ -314,7 +329,11 @@ class AgentHost {
       '${Directory.systemTemp.path}${Platform.pathSeparator}'
       'athena-scratch-$id';
 
-  void _startTurn(_SessionState session, List<UserContent> content) {
+  void _startTurn(
+    _SessionState session,
+    List<UserContent> content, {
+    UserEntry? existingEntry,
+  }) {
     final driverSession = session.driverSession!;
     final now = _now();
     final title = session.title ?? _deriveTitle(content);
@@ -326,15 +345,17 @@ class AgentHost {
       ..turnStartUsed = null
       ..updatedAt = now;
 
-    final userEntry = UserEntry(
-      id: session.nextEntryId(),
-      content: content,
-      at: now,
-    );
-    session.entries.add(userEntry);
-
-    _emitPatchBatch(session, [
-      EntryAddPatch(entry: userEntry),
+    final patches = <Patch>[];
+    if (existingEntry == null) {
+      final userEntry = UserEntry(
+        id: session.nextEntryId(),
+        content: content,
+        at: now,
+      );
+      session.entries.add(userEntry);
+      patches.add(EntryAddPatch(entry: userEntry));
+    }
+    patches.add(
       SessionUpdatePatch(
         changes: {
           'status': session.status.wireName,
@@ -345,7 +366,9 @@ class AgentHost {
           'updatedAt': now,
         },
       ),
-    ]);
+    );
+
+    _emitPatchBatch(session, patches);
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
 
     final turn = _TurnState();
@@ -851,6 +874,23 @@ class AgentHost {
     ]);
     _emitEvent(SessionSummaryEvent(summary: _summaryOf(session)));
     unawaited(turn.subscription?.cancel());
+
+    // 当前回合结束后接上排队的插话消息。
+    if (session.queuedPrompts.isNotEmpty &&
+        !_closed &&
+        _sessions[session.id] == session &&
+        session.driverSession != null) {
+      final queued = session.queuedPrompts.removeAt(0);
+      scheduleMicrotask(() {
+        if (_closed ||
+            _sessions[session.id] != session ||
+            session.turn != null ||
+            session.driverSession == null) {
+          return;
+        }
+        _startTurn(session, queued.content, existingEntry: queued.entry);
+      });
+    }
   }
 
   int _entryIndex(_SessionState session, String entryId) {
@@ -984,6 +1024,7 @@ class _SessionState {
   AgentSession? driverSession;
 
   final Map<String, _PendingPermission> pendingPermissions = {};
+  final List<_QueuedPrompt> queuedPrompts = [];
 
   final List<ThreadEntry> entries = [];
   int seq = 0;
@@ -1017,4 +1058,13 @@ class _PendingPermission {
   final String entryId;
   final List<PermissionOption> options;
   final List<PendingQuestion>? questions;
+}
+
+/// 回合进行中收到、等待当前回合结束后发送的插话消息。
+class _QueuedPrompt {
+  const _QueuedPrompt({required this.entry, required this.content});
+
+  /// 发送时已加入线程的用户消息条目。
+  final UserEntry entry;
+  final List<UserContent> content;
 }

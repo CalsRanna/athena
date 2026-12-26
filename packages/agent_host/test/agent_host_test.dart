@@ -172,9 +172,27 @@ void main() {
     expect(snapshot.session.title, 'Explicit title');
   });
 
-  test('rejects a second prompt while a turn is running', () async {
+  test('queues a prompt sent while a turn is running', () async {
     final slowHost = _fakeHost(delay: const Duration(milliseconds: 15));
     addTearDown(slowHost.close);
+
+    final done = Completer<void>();
+    var turnEnds = 0;
+    final subscription = slowHost.events.listen((event) {
+      if (event is SessionPatchesEvent &&
+          event.batch.patches.any(
+            (patch) => patch is EntryAddPatch && patch.entry is TurnEndEntry,
+          )) {
+        turnEnds += 1;
+      }
+      if (turnEnds == 2 &&
+          event is SessionSummaryEvent &&
+          event.summary.status == SessionStatus.ready &&
+          !done.isCompleted) {
+        done.complete();
+      }
+    });
+    addTearDown(subscription.cancel);
 
     final summary = await slowHost.createSession(
       const SessionsCreateParams(agentId: 'fake', projectPath: '/tmp/project'),
@@ -185,30 +203,24 @@ void main() {
       SessionStatus.running,
     );
 
-    await expectLater(
-      slowHost.prompt(summary.id, const [TextUserContent(text: 'second')]),
-      throwsA(
-        isA<HostException>().having(
-          (error) => error.code,
-          'code',
-          PortErrorCode.busy,
-        ),
-      ),
-    );
+    // 回合进行中发送的消息会立即进入线程并标记为插话。
+    await slowHost.prompt(summary.id, const [TextUserContent(text: 'second')]);
+    final queued = slowHost.openSession(summary.id);
+    expect(queued.session.status, SessionStatus.running);
+    final steered = queued.entries.whereType<UserEntry>().last;
+    expect(steered.steered, isTrue);
+    expect((steered.content.single as TextUserContent).text, 'second');
 
-    slowHost.cancel(summary.id);
-    final cancelled = slowHost.openSession(summary.id);
-    expect(cancelled.session.status, SessionStatus.ready);
+    await done.future.timeout(const Duration(seconds: 2));
+    final snapshot = slowHost.openSession(summary.id);
+    expect(snapshot.session.status, SessionStatus.ready);
+    final users = snapshot.entries.whereType<UserEntry>().toList();
+    expect(users, hasLength(2));
+    expect(users.last.steered, isTrue);
+    expect(snapshot.entries.whereType<TurnEndEntry>(), hasLength(2));
     expect(
-      (cancelled.entries.last as TurnEndEntry).stopReason,
-      StopReason.cancelled,
-    );
-
-    final countAfterCancel = cancelled.entries.length;
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(
-      slowHost.openSession(summary.id).entries,
-      hasLength(countAfterCancel),
+      snapshot.entries.whereType<AgentEntry>().last.markdown,
+      contains('second'),
     );
   });
 

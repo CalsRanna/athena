@@ -107,4 +107,4 @@ M0 完成；M1 进行中，已接入真实 Agent 驱动：
   驱动协议见 [docs/protocol.md](docs/protocol.md)。
 
 M1 已完成（单会话 transcript、真实 Agent 驱动、审批卡片、提问卡片、项目选择、Diff 审查）。
-M2 进行中：已完成 Git worktree 隔离、多分屏（最多九格）与并行会话、命令面板、看板总览、应用内通知；继续做 Fork/插话/交接/子 Agent，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+M2 进行中：已完成 Git worktree 隔离、多分屏（最多九格）与并行会话、命令面板、看板总览、应用内通知、插话排队；继续做 Fork/交接/子 Agent，见 [docs/ROADMAP.md](docs/ROADMAP.md)。
